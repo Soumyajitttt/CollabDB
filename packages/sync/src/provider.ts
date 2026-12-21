@@ -15,6 +15,12 @@ export interface SyncState {
   me: PresenceUser | null;
   /** Updates sent (or waiting to be sent) that the server has not acknowledged yet. */
   pending: number;
+  /**
+   * Changes in this device's copy that the server is not known to have (roadmap: "local state vector vs last
+   * acked"). Counted in Yjs operations, so a keystroke or a cell edit is about 1. Survives reloads when
+   * `persistence` is given, so it is also right after you reopen the page while offline.
+   */
+  unsynced: number;
   lastError: DocErrorPayload | null;
 }
 
@@ -26,6 +32,11 @@ export interface SyncProviderOptions {
   docId: string;
   /** Called on every (re)connect so the token is always fresh. */
   getToken: () => Promise<string>;
+  /**
+   * Remembers "what the server had when we were last fully in sync" across page loads. Without it the
+   * unsynced count only knows about this page load.
+   */
+  persistence?: { load(): Uint8Array | null; save(stateVector: Uint8Array): void };
   /** Small updates are merged for this long before sending (roadmap: 10-30 ms). */
   batchMs?: number;
   /** Reconnect backoff bounds in ms. */
@@ -50,9 +61,11 @@ const FATAL = new Set(["FORBIDDEN", "UNAUTHORIZED"]);
  */
 export class SyncProvider {
   readonly doc: Y.Doc;
-  private opts: Required<SyncProviderOptions>;
+  private opts: Required<Omit<SyncProviderOptions, "persistence">> & Pick<SyncProviderOptions, "persistence">;
   private socket: Socket;
-  private state: SyncState = { status: "connecting", role: null, me: null, pending: 0, lastError: null };
+  private state: SyncState = { status: "connecting", role: null, me: null, pending: 0, unsynced: 0, lastError: null };
+  private lastSyncedSV: Uint8Array | null = null;
+  private unsyncedTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<() => void>();
 
   /** Live cursors. Not persisted anywhere. */
@@ -88,6 +101,8 @@ export class SyncProvider {
         this.opts.getToken().then((token) => cb({ token })).catch(() => cb({ token: "" }));
       },
     });
+    this.lastSyncedSV = this.opts.persistence?.load() ?? null;
+    this.state.unsynced = this.countUnsynced();
     doc.on("update", this.onLocalUpdate);
     this.awareness = new Awareness(doc);
     this.awareness.setLocalState({ cell: null, editing: false });
@@ -182,7 +197,10 @@ export class SyncProvider {
       this.maybeSynced();
     });
 
-    s.on(EV.SYNC_UPDATE, (p: ServerUpdatePayload) => Y.applyUpdate(this.doc, toU8(p.update), this));
+    s.on(EV.SYNC_UPDATE, (p: ServerUpdatePayload) => {
+      Y.applyUpdate(this.doc, toU8(p.update), this);
+      this.checkSynced();
+    });
 
     s.on(EV.DOC_ROLE, (p: DocRolePayload) => {
       this.set({ role: p.role });
@@ -200,6 +218,7 @@ export class SyncProvider {
     s.on(EV.SYNC_ACK, (p: SyncAckPayload) => {
       this.unacked.delete(p.clientSeq);
       this.refreshPending();
+      this.checkSynced();
     });
 
     s.on(EV.DOC_ERROR, (e: DocErrorPayload) => {
@@ -254,6 +273,7 @@ export class SyncProvider {
     this.timer = null;
     this.buffer = [];
     this.unacked.clear(); // acks for these will never arrive; the next handshake re-sends what's missing
+    this.scheduleUnsynced();
     // Nobody is "here" while we are cut off: clear remote cursors instead of leaving stale ones.
     const others = [...this.awareness.getStates().keys()].filter((id) => id !== this.awareness.clientID);
     if (others.length > 0) removeAwarenessStates(this.awareness, others, "offline");
@@ -266,12 +286,53 @@ export class SyncProvider {
       // The server forgot us when we disconnected; announce ourselves again.
       const mine = this.awareness.getLocalState();
       if (mine) this.awareness.setLocalState({ ...mine });
+      this.checkSynced(); // nothing to send => already in sync; otherwise the ack of our diff does it
     }
   }
 
   // ---- sending ----
+  // ---- "what does the server not have yet?" ----
+
+  private countUnsynced(): number {
+    if (this.state.role === "viewer") return 0; // a viewer's edits are never sent, so they are not "waiting"
+    const base = this.lastSyncedSV ?? Y.encodeStateVector(new Y.Doc());
+    const diff = Y.encodeStateAsUpdate(this.doc, base);
+    if (diff.byteLength <= EMPTY_UPDATE_BYTES) return 0;
+    const { structs, ds } = Y.decodeUpdate(diff);
+    let n = structs.length;
+    ds.clients.forEach((ranges) => { n += ranges.length; });
+    return Math.max(1, n);
+  }
+
+  /** Cheap and immediate: "there is something". The exact count follows 100 ms later. */
+  private scheduleUnsynced() {
+    if (this.unsyncedTimer) return;
+    this.unsyncedTimer = setTimeout(() => {
+      this.unsyncedTimer = null;
+      if (this.destroyed) return;
+      const n = this.countUnsynced();
+      if (n !== this.state.unsynced) this.set({ unsynced: n });
+    }, 100);
+  }
+
+  /** Called whenever we might have just become fully in sync with the server. */
+  private checkSynced() {
+    if (this.state.status !== "synced" || this.unacked.size > 0 || this.buffer.length > 0) return;
+    this.lastSyncedSV = Y.encodeStateVector(this.doc);
+    this.opts.persistence?.save(this.lastSyncedSV);
+    if (this.unsyncedTimer) clearTimeout(this.unsyncedTimer);
+    this.unsyncedTimer = null;
+    if (this.state.unsynced !== 0) this.set({ unsynced: 0 });
+  }
+
   private onLocalUpdate = (update: Uint8Array, origin: unknown) => {
-    if (origin === this || this.state.status !== "synced" || this.state.role === "viewer") return;
+    if (origin === this || this.state.role === "viewer") return;
+    if (this.state.status !== "synced") {
+      // Not connected: the edit only exists on this device. Say so at once, count exactly shortly after.
+      if (this.state.unsynced === 0) this.set({ unsynced: 1 });
+      this.scheduleUnsynced();
+      return;
+    }
     this.buffer.push(update);
     this.refreshPending();
     if (!this.timer) this.timer = setTimeout(() => this.flush(), this.opts.batchMs);
@@ -319,6 +380,7 @@ export class SyncProvider {
   }
 
   destroy() {
+    if (this.unsyncedTimer) clearTimeout(this.unsyncedTimer);
     if (this.presenceTimer) clearTimeout(this.presenceTimer);
     this.awareness.destroy(); // announces "I left" if still connected
     this.destroyed = true;

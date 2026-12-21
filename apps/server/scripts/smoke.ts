@@ -102,6 +102,24 @@ async function signIn(email: string, password: string) {
   await until(() => pB2.getState().role === "editor", "B's role updates live");
   ok("B's role changed to editor without reconnecting");
 
+  // Week 4: versions, restore, activity (A is the owner; B is now an editor)
+  docA.getMap<Y.Map<unknown>>("rows").set("r1", new Y.Map<unknown>([["_order", "a0"], ["_deleted", false], ["title", "original"]]));
+  await pA.whenFlushed();
+  await until(() => (docB2.getMap<Y.Map<unknown>>("rows").get("r1")?.get("title") ?? null) === "original", "B sees A's row");
+  const v = await fetch(`${SERVER}/docs/${docId}/versions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tokenA}` }, body: JSON.stringify({ label: "smoke v1" }) });
+  must(v.status === 201, "A saves a named version");
+  const versionId = ((await v.json()) as { version: { id: string } }).version.id;
+  docB2.getMap<Y.Map<unknown>>("rows").get("r1")!.set("title", "changed by B");
+  await pB2.whenFlushed();
+  await until(() => docA.getMap<Y.Map<unknown>>("rows").get("r1")?.get("title") === "changed by B", "A sees B's edit");
+  const restored = await fetch(`${SERVER}/docs/${docId}/versions/${versionId}/restore`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tokenA}` }, body: "{}" });
+  must(restored.status === 200, "A restores the version");
+  await until(() => docB2.getMap<Y.Map<unknown>>("rows").get("r1")?.get("title") === "original", "restore reaches B");
+  ok("the restore reached B live, as a normal update");
+  await new Promise((r) => setTimeout(r, 400));
+  const feed = (await (await fetch(`${SERVER}/docs/${docId}/activity`, { headers: { authorization: `Bearer ${tokenA}` } })).json()) as { items: { kind: string; userName: string }[] };
+  must(feed.items[0]?.kind === "version_restored" && feed.items.some((i) => i.kind === "cell_edit" && i.userName === "Smoke Ben"), "the activity feed shows the restore and B's edit by name");
+
   pA.destroy(); pB2.destroy();
   console.log("\nAll good.");
   process.exit(0);

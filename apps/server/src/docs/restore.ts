@@ -1,0 +1,68 @@
+import * as Y from "yjs";
+
+/** Cell values are JSON (string, number, boolean, null, or an array of strings), so this is enough. */
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Turn `yt` into `text` by editing only the part that differs (keeps other people's concurrent typing intact). */
+function setText(yt: Y.Text, text: string) {
+  const cur = yt.toString();
+  if (cur === text) return;
+  let s = 0;
+  while (s < cur.length && s < text.length && cur[s] === text[s]) s++;
+  let e = 0;
+  while (e < cur.length - s && e < text.length - s && cur[cur.length - 1 - e] === text[text.length - 1 - e]) e++;
+  yt.delete(s, cur.length - s - e);
+  yt.insert(s, text.slice(s, text.length - e));
+}
+
+const cloneValue = (v: unknown) => (v instanceof Y.Text ? new Y.Text(v.toString()) : v);
+
+function cloneMap(m: Y.Map<unknown>): Y.Map<unknown> {
+  const out = new Y.Map<unknown>();
+  m.forEach((v, k) => out.set(k, cloneValue(v)));
+  return out;
+}
+
+/** Make `cur` hold exactly the fields of `tgt`: set what differs, drop what the version did not have. */
+function syncMap(cur: Y.Map<unknown>, tgt: Y.Map<unknown>) {
+  tgt.forEach((tv, key) => {
+    const cv = cur.get(key);
+    if (tv instanceof Y.Text) {
+      if (cv instanceof Y.Text) setText(cv, tv.toString());
+      else cur.set(key, cloneValue(tv));
+    } else if (!same(cv, tv)) {
+      cur.set(key, tv);
+    }
+  });
+  const extra: string[] = [];
+  cur.forEach((_v, key) => { if (!tgt.has(key)) extra.push(key); });
+  extra.forEach((k) => cur.delete(k));
+}
+
+/**
+ * Roadmap "Restore ka algorithm": do NOT rewind history. Compare the current doc with the version and
+ * make explicit set / soft-delete / restore operations on the current doc, so the result is an
+ * ordinary new update that every client receives like any other edit.
+ *
+ * Call it inside ONE transaction on the live doc.
+ *  - rows / columns that exist in the version: their fields are made equal to the version's
+ *  - rows / columns created AFTER the version: soft-deleted (still there, can be restored by a later restore)
+ */
+export function applyVersion(current: Y.Doc, target: Y.Doc) {
+  for (const name of ["rows", "columns"] as const) {
+    const cur = current.getMap<Y.Map<unknown>>(name);
+    const tgt = target.getMap<Y.Map<unknown>>(name);
+    tgt.forEach((tm, key) => {
+      const cm = cur.get(key);
+      if (cm instanceof Y.Map) syncMap(cm, tm);
+      else cur.set(key, cloneMap(tm));
+    });
+    const newer: string[] = [];
+    cur.forEach((_m, key) => { if (!tgt.has(key)) newer.push(key); });
+    for (const key of newer) {
+      const cm = cur.get(key)!;
+      if (cm.get("_deleted") !== true) cm.set("_deleted", true);
+    }
+  }
+  syncMap(current.getMap("meta"), target.getMap("meta"));
+}

@@ -9,7 +9,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "smoke": "tsx scripts/smoke.ts",
-    "bench:compaction": "tsx scripts/bench-compaction.ts"
+    "bench:compaction": "tsx scripts/bench-compaction.ts",
+    "bench:reconnect": "tsx scripts/bench-reconnect.ts"
   },
   "dependencies": {
     "@collab/shared": "*",

@@ -2,9 +2,11 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import type { Pool } from "pg";
 import { ZodError } from "zod";
 import {
-  AddMemberBody, CreateDocBody, DocIdParam, DocSummary, LoginBody, MemberInfo, PublicUser, RegisterBody,
-  UpdateMemberBody, verifyAccessToken,
+  ActivityItem, ActivityQuery, AddMemberBody, CreateDocBody, DocIdParam, DocSummary, LoginBody, MemberInfo, PublicUser,
+  RegisterBody, SaveVersionBody, UpdateMemberBody, VersionIdParam, verifyAccessToken,
 } from "@collab/shared";
+import type { DocManager } from "../docs/DocManager";
+import { listVersions, restoreVersion, saveVersion } from "../docs/versions";
 import type { Config } from "../config";
 import { RateLimiter } from "../rateLimiter";
 import { checkPassword, hashPassword } from "./password";
@@ -76,12 +78,16 @@ export function requireAuth(config: Config) {
 
 type Role = "owner" | "editor" | "viewer";
 
-export function docsRouter(
-  pool: Pool,
-  config: Config,
+export interface DocsHooks {
   /** Called after any membership change so connected sockets pick up the new role at once. */
-  onMembershipChanged: (docId: string, userId: string) => Promise<void> = async () => {},
-): Router {
+  onMembershipChanged: (docId: string, userId: string) => Promise<void>;
+  docManager: DocManager;
+  /** Sends a server-made update (restore) to everyone who has the document open. */
+  broadcastUpdate: (docId: string, update: Uint8Array) => void;
+}
+
+export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router {
+  const { onMembershipChanged, docManager, broadcastUpdate } = hooks;
   const r = Router();
   r.use(requireAuth(config));
 
@@ -183,6 +189,53 @@ export function docsRouter(
     await pool.query("DELETE FROM document_members WHERE doc_id = $1 AND user_id = $2", [docId, targetId]);
     await onMembershipChanged(docId, targetId);
     res.json({ ok: true });
+  }));
+
+  // ---- version history and activity ----
+
+  /** 404 for non-members, 403 when the role is too weak; otherwise the role. */
+  const needRole = async (req: Request, res: Response, docId: string, writer: boolean): Promise<Role | null> => {
+    const me = await roleOf(docId, req.userId!);
+    if (!me) { res.status(404).json({ error: "NOT_FOUND" }); return null; }
+    if (writer && me === "viewer") { res.status(403).json({ error: "FORBIDDEN" }); return null; }
+    return me;
+  };
+
+  r.get("/:id/versions", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    if (!(await needRole(req, res, docId, false))) return;
+    res.json({ versions: await listVersions(pool, docId) });
+  }));
+
+  r.post("/:id/versions", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    if (!(await needRole(req, res, docId, true))) return;
+    const { label } = SaveVersionBody.parse(req.body ?? {});
+    res.status(201).json({ version: await saveVersion(pool, docManager, docId, req.userId!, label) });
+  }));
+
+  r.post("/:id/versions/:vid/restore", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    const versionId = VersionIdParam.parse(req.params.vid);
+    if (!(await needRole(req, res, docId, true))) return;
+    const result = await restoreVersion(pool, docManager, docId, versionId, req.userId!, broadcastUpdate);
+    if (!result) return void res.status(404).json({ error: "NOT_FOUND" });
+    res.json({ ok: true, changed: result.changed });
+  }));
+
+  r.get("/:id/activity", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    if (!(await needRole(req, res, docId, false))) return;
+    const { limit } = ActivityQuery.parse(req.query);
+    const { rows } = await pool.query<ActivityItem>(
+      `SELECT a.id::text AS id, a.kind, a.payload, a.created_at AS "createdAt", a.user_id AS "userId", u.name AS "userName"
+         FROM activity a LEFT JOIN users u ON u.id = a.user_id
+        WHERE a.doc_id = $1
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT $2`,
+      [docId, limit],
+    );
+    res.json({ items: rows });
   }));
 
   return r;

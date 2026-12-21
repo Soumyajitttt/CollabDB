@@ -23,6 +23,8 @@ type Deps = { pool: Pool; config: Config; docManager: DocManager };
 export interface SocketLayer {
   /** Call after a membership row changed: re-reads the role and applies it to every connected socket of that user. */
   refreshMembership: (docId: string, userId: string) => Promise<void>;
+  /** Send a server-made update (restore) to everyone who has the document open. */
+  broadcastUpdate: (docId: string, update: Uint8Array) => void;
 }
 
 export function attachSocket(io: Server, { pool, config, docManager }: Deps): SocketLayer {
@@ -197,7 +199,11 @@ export function attachSocket(io: Server, { pool, config, docManager }: Deps): So
     }
   }
 
-  return { refreshMembership };
+  const broadcastUpdate = (docId: string, update: Uint8Array) => {
+    io.in(docId).emit(EV.SYNC_UPDATE, { docId, update });
+  };
+
+  return { refreshMembership, broadcastUpdate };
 }
 
 export type { Socket };

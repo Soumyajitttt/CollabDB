@@ -5,6 +5,8 @@ import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { SyncProvider, type PresenceEntry, type SyncState } from "@collab/sync";
 import { attachTabSync } from "./tabSync";
+import { browserKV } from "./browserStorage";
+import { loadSyncedSV, markDirty, registerDoc, saveSyncedSV } from "./localData";
 import { CellValue, ColumnInfo, RowInfo, getCellValue, listColumns, listRows, rowsMap, seedIfEmpty } from "./doc";
 
 export type DocStatus = "loading" | "ready";
@@ -13,6 +15,8 @@ export interface SyncOptions {
   url: string;
   docId: string;
   getToken: () => Promise<string>;
+  /** Who is signed in. Lets this device remember (per user) which tables it holds and which have unsent changes. */
+  userId?: string;
 }
 
 /**
@@ -39,12 +43,29 @@ export function useDoc(name: string | null, sync: SyncOptions | null = null) {
       if (!alive) return;
       const opts = syncRef.current;
       if (opts) {
-        provider = new SyncProvider(doc, { url: opts.url, docId: opts.docId, getToken: opts.getToken });
+        const { userId, docId } = opts;
+        if (userId) registerDoc(browserKV, userId, docId);
+        provider = new SyncProvider(doc, {
+          url: opts.url,
+          docId,
+          getToken: opts.getToken,
+          persistence: userId
+            ? { load: () => loadSyncedSV(browserKV, userId, docId), save: (sv) => saveSyncedSV(browserKV, userId, docId, sv) }
+            : undefined,
+        });
         // A brand-new document is empty on the server. Its owner seeds the starter table once,
         // AFTER the first sync, so we never seed on top of data that is still on its way.
         let tried = false;
         const p = provider;
+        const track = () => {
+          // Lets the sign-out dialog warn about changes that have not reached the server.
+          if (!userId) return;
+          const st = p.getState();
+          markDirty(browserKV, userId, docId, st.pending > 0 || st.unsynced > 0);
+        };
+        track();
         unsubscribe = p.subscribe(() => {
+          track();
           const s = p.getState();
           if (!tried && s.status === "synced" && s.role === "owner") {
             tried = true;

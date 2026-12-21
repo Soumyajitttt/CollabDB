@@ -1,6 +1,8 @@
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import type { Pool } from "pg";
+import type { ActivityKind, ActivityPayload } from "@collab/shared";
+import { watchActivity, type ActivityEvent } from "./activity";
 
 export interface DocManagerOptions {
   flushMs: number;
@@ -11,6 +13,8 @@ export interface DocManagerOptions {
   compactEvery?: number;
   /** ... or after this long if there is anything to fold (default 5 min). */
   compactIntervalMs?: number;
+  /** Edits to the same cell by the same person within this window become ONE activity entry (default 5 s). */
+  activityWindowMs?: number;
   log?: (msg: string) => void;
 }
 
@@ -23,6 +27,8 @@ interface Batch {
 }
 
 /** One active document: the live Y.Doc plus everything needed to persist it. */
+interface OpenActivity { id: string | null; at: number; payload: ActivityPayload }
+
 export class ManagedDoc {
   readonly doc = new Y.Doc();
   /** Live cursors / who is here. Never persisted. */
@@ -30,6 +36,11 @@ export class ManagedDoc {
   /** Which socket (and user) owns each awareness client id, so nobody can speak for someone else. */
   awarenessOwners = new Map<number, { socketId: string; userId: string }>();
   awarenessWired = false;
+  /** Who caused the change being applied right now (set only while applying), so activity can be attributed. */
+  actor: string | null = null;
+  activityOpen = new Map<string, OpenActivity>();
+  activityChain: Promise<void> = Promise.resolve();
+  stopActivity: (() => void) | null = null;
   /** Rows in `updates` since the last snapshot. */
   rowsSinceSnapshot = 0;
   lastCompactAt = Date.now();
@@ -127,6 +138,8 @@ export class DocManager {
       }
     });
     md.rowsSinceSnapshot = ups.rows.length;
+    // Attached AFTER loading, so replaying history does not create activity entries.
+    md.stopActivity = watchActivity(md.doc, (events) => this.onActivity(md, events));
     this.docs.set(docId, md);
     return md;
   }
@@ -139,20 +152,19 @@ export class DocManager {
     let changed = false;
     const mark = () => { changed = true; };
     md.doc.on("update", mark);
+    md.actor = userId;
     try {
       Y.applyUpdate(md.doc, update, "client");
     } finally {
       md.doc.off("update", mark);
+      md.actor = null;
     }
     // An update with missing dependencies parks in pendingStructs without firing 'update'.
     // Persist it anyway so a restart doesn't lose it.
     const parked = md.doc.store.pendingStructs !== null;
 
     if (changed || parked) {
-      if (!md.batch) md.batch = { updates: [], acks: [], userId };
-      md.batch.updates.push(update);
-      md.batch.acks.push(onPersisted);
-      if (!md.flushTimer) md.flushTimer = setTimeout(() => void this.flush(md), this.opts.flushMs);
+      this.enqueue(md, update, userId, onPersisted);
     } else if (md.batch) {
       md.batch.acks.push(onPersisted); // duplicate, but the original may not be durable yet
     } else if (md.failed.length) {
@@ -161,6 +173,93 @@ export class DocManager {
       onPersisted();
     }
     return changed || parked;
+  }
+
+  private enqueue(md: ManagedDoc, update: Uint8Array, userId: string | null, onPersisted: AckFn) {
+    if (!md.batch) md.batch = { updates: [], acks: [], userId };
+    md.batch.updates.push(update);
+    md.batch.acks.push(onPersisted);
+    if (!md.flushTimer) md.flushTimer = setTimeout(() => void this.flush(md), this.opts.flushMs);
+  }
+
+  /** Load the doc for the duration of `fn` (used by REST handlers when nobody has the doc open). */
+  async withDoc<T>(docId: string, fn: (md: ManagedDoc) => Promise<T>): Promise<T> {
+    const md = await this.acquire(docId);
+    try {
+      return await fn(md);
+    } finally {
+      this.release(docId);
+    }
+  }
+
+  /**
+   * Change the doc from the server side (restore). The change is stored like any client update and
+   * returned so the caller can broadcast it. `quiet` = no per-cell activity entries (restore logs one summary).
+   */
+  mutate(md: ManagedDoc, fn: () => void, userId: string | null, origin = "server", quiet = false): Uint8Array | null {
+    const captured: Uint8Array[] = [];
+    const grab = (u: Uint8Array) => { captured.push(u); };
+    md.doc.on("update", grab);
+    md.actor = quiet ? null : userId;
+    try {
+      md.doc.transact(fn, origin);
+    } finally {
+      md.doc.off("update", grab);
+      md.actor = null;
+    }
+    if (captured.length === 0) return null;
+    const update = captured.length === 1 ? captured[0]! : Y.mergeUpdates(captured);
+    this.enqueue(md, update, userId, () => {});
+    return update;
+  }
+
+  // ---- activity feed ----
+
+  private onActivity(md: ManagedDoc, events: ActivityEvent[]) {
+    const userId = md.actor;
+    if (!userId) return; // not caused by a person (loading, restore, server work)
+    const window = this.opts.activityWindowMs ?? 5000;
+    const now = Date.now();
+    for (const [k, o] of md.activityOpen) if (now - o.at >= window) md.activityOpen.delete(k);
+    for (const ev of events) {
+      // Typing must not create one entry per keystroke: merge edits to the same cell inside the window.
+      const key = ev.kind === "cell_edit" ? `${userId}|${ev.payload.rowId}|${ev.payload.colId}` : null;
+      const open = key ? md.activityOpen.get(key) : undefined;
+      if (open) {
+        open.payload.to = ev.payload.to;
+        open.at = now;
+        this.queueActivity(md, async () => {
+          if (open.id !== null) await this.pool.query("UPDATE activity SET payload = $2, created_at = now() WHERE id = $1", [open.id, open.payload]);
+        });
+        continue;
+      }
+      const entry: OpenActivity = { id: null, at: now, payload: ev.payload };
+      if (key) md.activityOpen.set(key, entry);
+      this.queueActivity(md, async () => {
+        const r = await this.pool.query<{ id: string }>(
+          "INSERT INTO activity (doc_id, user_id, kind, payload) VALUES ($1, $2, $3, $4) RETURNING id",
+          [md.id, userId, ev.kind, entry.payload],
+        );
+        entry.id = r.rows[0]!.id;
+      });
+    }
+  }
+
+  /** A single summary entry (version saved / restored). Never merged. */
+  logActivity(md: ManagedDoc, userId: string | null, kind: ActivityKind, payload: ActivityPayload) {
+    this.queueActivity(md, async () => {
+      await this.pool.query("INSERT INTO activity (doc_id, user_id, kind, payload) VALUES ($1, $2, $3, $4)", [md.id, userId, kind, payload]);
+    });
+  }
+
+  private queueActivity(md: ManagedDoc, job: () => Promise<void>) {
+    // Activity is best effort: a failure here must never break editing.
+    md.activityChain = md.activityChain.then(job).catch((e) => this.opts.log?.(`activity write failed: ${(e as Error).message}`));
+  }
+
+  /** Wait until every activity write queued so far is in the database (used by tests and shutdown). */
+  activityIdle(md: ManagedDoc) {
+    return md.activityChain;
   }
 
   /** Write the current batch. Serialized per doc so seq numbers stay in order. */
@@ -267,7 +366,9 @@ export class DocManager {
       if (md.hasPendingWrites) return this.scheduleEvict(md); // DB trouble: keep it in memory
       if (md.rowsSinceSnapshot > 0) await this.compact(md); // leave the doc cheap to load next time
       if (md.clients > 0) return;
+      await md.activityChain;
       if (md.retryTimer) clearTimeout(md.retryTimer);
+      md.stopActivity?.();
       md.awareness.destroy();
       md.doc.destroy();
       this.docs.delete(md.id);
@@ -278,6 +379,8 @@ export class DocManager {
   async shutdown() {
     if (this.compactTimer) clearInterval(this.compactTimer);
     for (const md of this.docs.values()) {
+      await md.activityChain;
+      md.stopActivity?.();
       md.awareness.destroy();
       if (md.evictTimer) clearTimeout(md.evictTimer);
       if (md.retryTimer) clearTimeout(md.retryTimer);

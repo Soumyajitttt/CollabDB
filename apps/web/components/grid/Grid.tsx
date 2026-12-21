@@ -6,9 +6,10 @@ import { ColumnDef, createColumnHelper, getCoreRowModel, useReactTable } from "@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { SyncProvider } from "@collab/sync";
 import { usePresence, useStructure } from "@/lib/useDoc";
+import { useUndo } from "@/lib/undo";
 import { byCell, cellKey } from "@/lib/presence";
 import {
-  ColumnInfo, ColumnType, RowInfo, addColumn, appendRow, deleteColumn, deleteRow, insertRow,
+  ColumnInfo, ColumnType, RowInfo, addColumn, appendRow, changeColumnType, deleteColumn, deleteRow, insertRow,
   moveRowToIndex, renameColumn, setCell, setLongText,
 } from "@/lib/doc";
 import { Cell } from "./Cell";
@@ -25,6 +26,7 @@ export function Grid({
   doc, provider = null, readOnly = false, onScrollFrame,
 }: { doc: Y.Doc; provider?: SyncProvider | null; readOnly?: boolean; onScrollFrame?: () => void }) {
   const { rows, cols } = useStructure(doc);
+  const undo = useUndo(doc);
   const presence = usePresence(provider);
   const remote = useMemo(() => byCell(presence), [presence]);
   // Don't announce a cursor on row 1 before the person has touched the grid.
@@ -88,6 +90,12 @@ export function Grid({
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Undo / redo of MY edits only (see lib/undo.ts). While typing in a cell the input's own undo applies.
+    if (!editing && !readOnly && (e.metaKey || e.ctrlKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "z") { e.preventDefault(); if (e.shiftKey) undo.redo(); else undo.undo(); return; }
+      if (k === "y") { e.preventDefault(); undo.redo(); return; }
+    }
     if (editing || e.metaKey || e.ctrlKey || e.altKey) return;
     setEngaged(true);
     const col = cols[active.c];
@@ -165,7 +173,14 @@ export function Grid({
                       <span className="hname" onDoubleClick={readOnly ? undefined : () => setRenaming(col.id)} title={readOnly ? undefined : "Double-click to rename"}>
                         {col.name}
                       </span>
-                      <span className="htype">{col.type}</span>
+                      {readOnly ? (
+                        <span className="htype">{col.type}</span>
+                      ) : (
+                        <select className="htype-select" value={col.type} aria-label={`Type of ${col.name}`}
+                          onChange={(e) => changeColumnType(doc, col.id, e.target.value as ColumnType)}>
+                          {TYPES.map((t) => <option key={t}>{t}</option>)}
+                        </select>
+                      )}
                       {!readOnly && <button className="icon-btn" aria-label={`Delete column ${col.name}`} onClick={() => deleteColumn(doc, col.id)}>×</button>}
                     </>
                   )}
@@ -269,6 +284,8 @@ export function Grid({
           disabled={readOnly || !rows[active.r]}
           onClick={() => { const r = rows[active.r]; if (r) insertRow(doc, r.order, rows[active.r + 1]?.order ?? null); }}
         >Insert below</button>
+        <button className="btn" disabled={readOnly || !undo.canUndo} onClick={undo.undo} title="Undo your last change (Ctrl/Cmd+Z)">Undo</button>
+        <button className="btn" disabled={readOnly || !undo.canRedo} onClick={undo.redo} title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
         <span className="hint">{readOnly ? "View only: arrows move your cursor" : "Arrows move · Enter edits · Tab next cell · Esc cancels · Delete clears"}</span>
       </div>
     </div>

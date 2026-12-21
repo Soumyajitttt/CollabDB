@@ -69,6 +69,29 @@ every socket that user already has open: role change => `doc:role`; removal => `
 - Compaction runs in the document's write queue, only when everything is persisted, so it never interleaves with a write.
 - It assumes ONE server process owns a document at a time.
 
+## Version history, restore and activity (REST)
+| Request | Who | Result |
+|---|---|---|
+| `GET /docs/:id/versions` | any member | manual versions, newest first |
+| `POST /docs/:id/versions {label?}` | owner, editor | 201; saves `encodeStateAsUpdate` as a manual snapshot (`is_auto = false`); blank label becomes "Version YYYY-MM-DD HH:MM UTC" |
+| `POST /docs/:id/versions/:vid/restore` | owner, editor | 200 `{changed}`; 404 if the version belongs to another document; 400 if `:vid` is not a positive integer |
+| `GET /docs/:id/activity?limit=50` | any member | newest first, 1 to 200 entries |
+
+**Restore is a new edit, never a rewind.** The server first saves the current state as "Before restoring ...", then compares the live doc with the
+version and writes explicit operations into ONE transaction: fields are set to the version's values, cells the version lacked are removed,
+rows or columns created after the version are soft-deleted (still in the doc, so a later restore can bring them back). That transaction becomes an
+ordinary update: it is stored in `updates` and broadcast as `sync:update` to everyone with the document open. Restoring twice in a row changes nothing the second time.
+
+**Activity** is derived on the server from the Yjs change events of each update (`observeDeep` on `rows` and `columns`), attributed to the user who sent it.
+Edits to the same cell by the same person within 5 seconds are merged into one entry (keeping the first "from" and the last "to"), so typing is not one entry per keystroke.
+Loading a document from the database, and a restore, create no per-cell entries (a restore writes one "restored version" entry). Duplicate updates are logged once.
+Not detected: a concurrent edit that LOSES the last-writer-wins race changes nothing in the document, so there is no event to log.
+
+## Unsynced changes (client)
+`SyncState.unsynced` counts operations in this device's copy that the server is not known to have: the document diffed against the state vector
+saved the last time the client was fully in sync (nothing left to send, nothing unacknowledged). With a `persistence` store the marker survives page reloads,
+so the count is right even if you reopen the table while offline. A viewer's edits are never counted.
+
 ## Errors (`doc:error.code`)
 `BAD_PAYLOAD` (failed Zod validation or malformed Yjs bytes) · `NOT_JOINED` · `FORBIDDEN` (not a member; the client stops retrying) ·
 `READ_ONLY` (viewer tried to write; the web client then drops its local copy and reloads the server's version, at most once per 30 s) · `RATE_LIMITED` (token bucket, 120 burst / 60 per second per socket) · `INTERNAL` (before the handshake finishes the client re-sends `doc:join` with backoff).

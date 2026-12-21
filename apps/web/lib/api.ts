@@ -1,4 +1,4 @@
-import type { DocSummary, MemberInfo } from "@collab/shared";
+import type { ActivityItem, DocSummary, MemberInfo, VersionInfo } from "@collab/shared";
 
 export const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL ?? "http://localhost:4000";
 
@@ -39,6 +39,14 @@ export const updateMemberRole = (docId: string, userId: string, role: "editor" |
   serverFetch<{ ok: true }>(`/docs/${docId}/members/${userId}`, { method: "PATCH", body: JSON.stringify({ role }) });
 export const removeMember = (docId: string, userId: string) =>
   serverFetch<{ ok: true }>(`/docs/${docId}/members/${userId}`, { method: "DELETE" });
+
+export const listVersions = (docId: string) => serverFetch<{ versions: VersionInfo[] }>(`/docs/${docId}/versions`).then((r) => r.versions);
+export const saveVersion = (docId: string, label: string) =>
+  serverFetch<{ version: VersionInfo }>(`/docs/${docId}/versions`, { method: "POST", body: JSON.stringify(label.trim() ? { label } : {}) }).then((r) => r.version);
+export const restoreVersion = (docId: string, versionId: string) =>
+  serverFetch<{ ok: true; changed: boolean }>(`/docs/${docId}/versions/${versionId}/restore`, { method: "POST", body: "{}" });
+export const listActivity = (docId: string, limit = 50) =>
+  serverFetch<{ items: ActivityItem[] }>(`/docs/${docId}/activity?limit=${limit}`).then((r) => r.items);
 
 export async function registerUser(input: { email: string; password: string; name: string }): Promise<string | null> {
   try {

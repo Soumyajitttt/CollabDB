@@ -36,6 +36,17 @@ Open http://localhost:3000, create an account, create a table. Open the same tab
 Sign in as the second account in a private window: you will see each other's avatars and cursors, and a viewer's grid is read-only.
 Change the role or remove the person in the Share dialog while they are connected and watch it apply instantly.
 
+**Try history (Week 4):** press **History**. *Activity* shows who changed what; *Versions* lets you save a named version and restore it later
+(everything as it is now is saved first, so a restore can itself be undone). **Undo / Redo** (buttons or Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z) only touch YOUR edits.
+A column's type can be changed from its header; cells that no longer fit get a warning badge but keep their value.
+
+## Offline data on this device (Week 4)
+Tables you open are kept in this browser so you can keep working offline. The **Sign out** button asks what to do with them:
+*Remove* (the default, recommended on shared computers) or *Keep* (only offered once you tick "This is my personal device").
+If some tables have changes that may not have reached the server yet, the dialog lists them before anything is removed.
+Local data is deleted ONLY by that explicit sign out. If your session simply expires or the cookie is cleared, nothing is deleted and nothing is lost.
+The table list is also saved per user (id, name and role only) and shown, marked as possibly out of date, when the server cannot be reached.
+
 ## Auth design
 NextAuth keeps the browser session (JWT strategy, httpOnly cookie). Passwords are verified by the server with bcrypt.
 `GET /api/token` turns the session into a 10-minute JWT that the server verifies for REST and for the socket handshake.
@@ -48,5 +59,6 @@ NextAuth keeps the browser session (JWT strategy, httpOnly cookie). Passwords ar
 | `npm run typecheck` | TypeScript across all packages |
 | `npm run bench:latency -w apps/server` | edit-to-remote and edit-to-ack latency (needs `apps/server/.env`) |
 | `npm run bench:compaction -w apps/server` | rows, bytes and load time before/after compaction of a 50,000-update session |
+| `npm run bench:reconnect -w apps/server` | how long catching up takes after 100 / 1,000 / 10,000 offline edits |
 | `npm run smoke -w apps/server` | full-stack check (sign-in, token, sync, sharing, presence); start both servers first |
 | `npm run migrate` | apply SQL migrations manually (the server also does this on start) |

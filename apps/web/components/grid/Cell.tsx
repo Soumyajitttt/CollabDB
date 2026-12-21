@@ -3,7 +3,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type * as Y from "yjs";
 import { useCell } from "@/lib/useDoc";
-import { CellValue, ColumnInfo, setCell, setLongText } from "@/lib/doc";
+import { CellValue, ColumnInfo, cellIsValid, setCell, setLongText } from "@/lib/doc";
 
 interface Props {
   doc: Y.Doc;
@@ -31,7 +31,10 @@ export const Cell = memo(function Cell({
   doc, rowId, col, active, editing, seed, readOnly, remoteName, remoteColor, remoteEditing, onSelect, onStartEdit, onEnd,
 }: Props) {
   const value = useCell(doc, rowId, col.id);
-  const cls = `cell${active ? " is-active" : ""}${col.type === "number" ? " is-num" : ""}${remoteColor ? " has-remote" : ""}`;
+  const valid = cellIsValid(col, value);
+  const cls = `cell${active ? " is-active" : ""}${col.type === "number" ? " is-num" : ""}${remoteColor ? " has-remote" : ""}${valid ? "" : " is-invalid"}`;
+  // A value that doesn't fit the column's type (e.g. after the type was changed) is kept, never deleted, but flagged.
+  const warn = valid ? null : <span className="warn" role="img" aria-label={`Doesn’t fit the ${col.type} type`} title={`This value doesn’t fit the column type (${col.type}). It is kept as it is.`}>⚠</span>;
   const ring = remoteColor && !active ? { boxShadow: `inset 0 0 0 2px ${remoteColor}` } : undefined;
   const tag = remoteName ? (
     <span className="rtag" style={{ background: remoteColor }} title={`${remoteName}${remoteEditing ? " is editing" : ""}`}>
@@ -52,6 +55,7 @@ export const Cell = memo(function Cell({
           tabIndex={-1}
         />
         {tag}
+        {warn}
       </div>
     );
   }
@@ -64,6 +68,7 @@ export const Cell = memo(function Cell({
         <span className={col.type === "longtext" ? "clip" : undefined}>{display(col, value)}</span>
       )}
       {tag}
+      {warn}
     </div>
   );
 });

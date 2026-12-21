@@ -10,6 +10,8 @@ export interface ColumnInfo {
   type: ColumnType;
   order: string;
   options: string[];
+  /** Bumped every time the column's type changes, so cells written under an older type can be flagged. */
+  schemaVersion: number;
 }
 
 export interface RowInfo {
@@ -23,6 +25,7 @@ type YRow = Y.Map<unknown>;
 type YCol = Y.Map<unknown>;
 
 export const LOCAL = "local";
+export const SEED = "seed";
 
 export const rowsMap = (doc: Y.Doc) => doc.getMap<YRow>("rows");
 export const colsMap = (doc: Y.Doc) => doc.getMap<YCol>("columns");
@@ -44,6 +47,7 @@ export function listColumns(doc: Y.Doc): ColumnInfo[] {
       type: (c.get("type") as ColumnType) ?? "text",
       order: String(c.get("order") ?? "a0"),
       options: ((c.get("options") as string[] | undefined) ?? []).slice(),
+      schemaVersion: Number(c.get("schemaVersion") ?? 1),
     });
   });
   return out.sort(byOrderThenId);
@@ -72,6 +76,7 @@ export function addColumn(
     col.set("type", type);
     col.set("order", generateKeyBetween(afterOrder, null));
     col.set("options", options);
+    col.set("schemaVersion", 1);
     col.set("_deleted", false);
     colsMap(doc).set(id, col);
   }, LOCAL);
@@ -81,6 +86,31 @@ export function addColumn(
 export function renameColumn(doc: Y.Doc, colId: string, name: string) {
   const c = colsMap(doc).get(colId);
   if (c) doc.transact(() => c.set("name", name), LOCAL);
+}
+
+/**
+ * Roadmap edge case "column type changed": the cells keep their data, the column's schemaVersion goes up,
+ * and `cellIsValid` tells the UI which cells no longer fit (it shows a warning badge, it never deletes anything).
+ */
+export function changeColumnType(doc: Y.Doc, colId: string, type: ColumnType) {
+  const c = colsMap(doc).get(colId);
+  if (!c || c.get("type") === type) return;
+  doc.transact(() => {
+    c.set("type", type);
+    c.set("schemaVersion", Number(c.get("schemaVersion") ?? 1) + 1);
+  }, LOCAL);
+}
+
+/** Does this value fit the column's type? Empty cells always fit. */
+export function cellIsValid(col: Pick<ColumnInfo, "type" | "options">, value: CellValue): boolean {
+  if (value === null || value === "") return true;
+  switch (col.type) {
+    case "number": return typeof value === "number" && Number.isFinite(value);
+    case "checkbox": return typeof value === "boolean";
+    case "select": return typeof value === "string" && (col.options.length === 0 || col.options.includes(value));
+    case "date": return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+    default: return typeof value === "string"; // text, longtext
+  }
 }
 
 export function deleteColumn(doc: Y.Doc, colId: string) {
@@ -173,10 +203,13 @@ export function setLongText(doc: Y.Doc, rowId: string, colId: string, text: stri
 /** Seed a fresh doc with a small starter table. Safe to call once on empty docs. */
 export function seedIfEmpty(doc: Y.Doc) {
   if (colsMap(doc).size > 0 || rowsMap(doc).size > 0) return;
-  doc.transact(() => {
-    doc.getMap("meta").set("name", "Untitled table");
-    doc.getMap("meta").set("schemaVersion", 1);
-  }, LOCAL);
+  // One transaction with its own origin: the starter table must not become the first thing "Undo" removes.
+  doc.transact(() => seedStarter(doc), SEED);
+}
+
+function seedStarter(doc: Y.Doc) {
+  doc.getMap("meta").set("name", "Untitled table");
+  doc.getMap("meta").set("schemaVersion", 1);
   const title = addColumn(doc, "Title", "text");
   const status = addColumn(doc, "Status", "select", listColumns(doc).at(-1)?.order ?? null, ["Todo", "Doing", "Done"]);
   const est = addColumn(doc, "Estimate", "number", listColumns(doc).at(-1)?.order ?? null);

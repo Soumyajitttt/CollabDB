@@ -93,3 +93,39 @@ Payload bytes only: per-row overhead and indexes on 50,000 rows make the real on
 - Compaction assumes one process owns a document. Redis fan-out (optional stretch) would need doc ownership first.
 - A token is still verified only at connect time.
 - Version history UI, per-user undo, activity feed: Week 4.
+
+---
+
+## Week 4: Offline UX, version history, activity feed, undo (+ privacy items)
+
+**Built**
+- **Offline UI.** The status pill now says how many changes are waiting: "Offline · 12 changes saved on this device", "Syncing… · 3 waiting". The count is the document diffed against the state vector from the last full sync, saved per table so it survives a reload.
+- **Edge-case policies** from the roadmap's table, each with a test: delete-while-edited keeps the edit; deleted column keeps its data; concurrent reorder converges; out-of-order and duplicate updates give the same doc; column type change keeps cells, bumps `schemaVersion`, and `cellIsValid` flags misfits with a warning badge (never deletes). The type can be changed from the column header.
+- **Version history.** Save a named version (manual snapshot, never deleted by compaction), list, restore. Restore is a new update computed by diffing the live doc against the version, broadcast to everyone; a "Before restoring ..." version is saved first so a restore can be undone.
+- **Activity feed.** Server-side from Yjs events, attributed, typing merged into one entry per 5 s per cell, shortened values, polled every 5 s while the panel is open.
+- **Per-person undo/redo.** `Y.UndoManager` tracking only origin "local"; remote, other-tab and loading edits are never on the stack; the starter table is not an undo step.
+- **Privacy items you asked for:** sign-out dialog (keep / remove, default remove, "keep" only after ticking "personal device", remembered), warning listing tables with possibly-unsent changes, local data deleted ONLY by that dialog, offline table list (id, name, role only), everything keyed by user id.
+
+**Measured (my sandbox, local Postgres 16; re-run: `npm run bench:reconnect -w apps/server`)**
+
+| offline edits | update size | server has everything | a second client has the last edit |
+|---|---|---|---|
+| 100 | 1 KiB | 38 ms | 17 ms |
+| 1,000 | 9 KiB | 77 ms | 49 ms |
+| 10,000 | 89 KiB | 177 ms | 153 ms |
+
+One transaction per edit (like typing) over 100 rows x 5 cells, so repeated overwrites compress well. Localhost has no network latency: treat these as a floor.
+
+**Tests.** 137 passing: shared 6, server 88, web 43. New: restore algorithm (9 unit cases), version REST and live restore, activity attribution/merging/structure/replay/duplicates, unsynced count (offline, reload, viewer, two people 60 offline edits each), undo (per person, redo, typing = one step, seed not undoable), local-data helpers (two accounts never mix, only id/name/role cached, wipe removes only that user's data), activity text, edge cases. The full-stack smoke script now also saves a version, restores it live and reads the feed.
+
+**Deviations**
+- **No Playwright browser test.** The roadmap asks for it; my sandbox cannot download a browser. The offline logic is covered at the provider level against the real server (disconnect, edit, reconnect, merge), which is where the behaviour lives, but not the buttons in a real browser. Add a Playwright spec on your machine if you want that layer.
+- Session length stays at **7 days** (decision: not 30).
+- The roadmap's "both people edited the same cell offline, show that one was overwritten" is **not** built: the losing edit leaves no trace in the document, so there is nothing to log.
+- Content validation on the server (Zod cannot look inside a Yjs update) is still not built; Week 4 adds only the client-side warning badge.
+
+**Known limits**
+- The "unsent changes" warning uses a marker written whenever a table's state changes. If a tab closes at the wrong moment the marker can be stale in either direction; it errs on the side of warning. Tables edited before this version have no "last in sync" marker, so they may show as having unsent changes until their first sync.
+- Deleting local data is blocked while another tab still has that table open; the browser finishes the delete when that tab closes.
+- A table you never opened on this device appears in the offline list but opens empty offline (not covered: you did not ask for a message).
+- The new screens (history panel, sign-out dialog, warning badges) are verified by typecheck, a production build, route checks and unit tests, not clicked through in a browser.

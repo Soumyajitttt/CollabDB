@@ -48,7 +48,11 @@ export async function startServer(config: Config, log: (m: string) => void = () 
     log,
   });
   const sockets = attachSocket(io, { pool, config, docManager });
-  app.use("/docs", docsRouter(pool, config, sockets.refreshMembership));
+  app.use("/docs", docsRouter(pool, config, {
+    onMembershipChanged: sockets.refreshMembership,
+    docManager,
+    broadcastUpdate: sockets.broadcastUpdate,
+  }));
   app.use(errorHandler);
 
   await new Promise<void>((resolve) => http.listen(config.PORT, resolve));

@@ -10,11 +10,13 @@ import { Grid } from "./grid/Grid";
 import { BenchPanel } from "./grid/BenchPanel";
 import { PresenceBar } from "./PresenceBar";
 import { ShareDialog } from "./ShareDialog";
+import { HistoryPanel } from "./history/HistoryPanel";
 
 /** With a docId: synced, server-backed table. Without: the Week 1 browser-only table. */
 export function Workspace({ docId }: { docId?: string }) {
   const { data: session, status: auth } = useSession();
-  const sync = useMemo(() => (docId ? { url: SERVER_URL, docId, getToken } : null), [docId]);
+  const userId = session?.user?.id;
+  const sync = useMemo(() => (docId ? { url: SERVER_URL, docId, getToken, userId } : null), [docId, userId]);
   const ready = !docId || auth === "authenticated";
   const storageName = docId ? `${session?.user?.id ?? "anon"}:${docId}` : "main";
   const state = useDoc(ready ? storageName : null, ready ? sync : null);
@@ -22,6 +24,7 @@ export function Workspace({ docId }: { docId?: string }) {
   const presence = usePresence(state?.provider ?? null);
   const [paused, setPaused] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [history, setHistory] = useState(false);
   const scrollHook = useRef<() => void>(() => {});
 
   const wipeLocalAndReload = async () => {
@@ -57,12 +60,14 @@ export function Workspace({ docId }: { docId?: string }) {
   };
 
   const forbidden = net?.lastError?.code === "FORBIDDEN";
+  const waiting = net && net.unsynced > 0 ? ` · ${net.unsynced} waiting` : "";
   const label = !docId
     ? "Saved in this browser"
     : !net ? "Opening…"
     : net.status === "synced" ? (net.pending > 0 ? "Saving…" : "Synced")
-    : net.status === "syncing" ? "Syncing…"
-    : net.status === "connecting" ? "Connecting…"
+    : net.status === "syncing" ? `Syncing…${waiting}`
+    : net.status === "connecting" ? `Connecting…${waiting}`
+    : net.unsynced > 0 ? `Offline · ${net.unsynced} change${net.unsynced === 1 ? "" : "s"} saved on this device`
     : "Offline: edits are saved on this device";
   const tone = !net ? "" : net.status === "synced" && net.pending === 0 ? "ok" : net.status === "offline" ? "off" : "warn";
 
@@ -75,6 +80,7 @@ export function Workspace({ docId }: { docId?: string }) {
         {net?.role && <span className="pill">{net.role}</span>}
         <PresenceBar me={net?.me ?? null} others={uniqueUsers(presence).filter((u) => u.id !== net?.me?.id)} />
         <span className="status" />
+        {docId && state?.provider && <button className="btn" onClick={() => setHistory((h) => !h)} aria-pressed={history}>History</button>}
         {net?.role === "owner" && <button className="btn" onClick={() => setSharing(true)}>Share</button>}
         {state?.provider && (
           <button className="btn ghost" onClick={togglePaused} title="Testing aid: disconnect this tab from the server, edit, then reconnect to watch the merge">
@@ -89,7 +95,10 @@ export function Workspace({ docId }: { docId?: string }) {
 
       {state?.status === "ready" && !forbidden ? (
         <>
-          <Grid doc={state.doc} provider={state.provider} readOnly={net?.role === "viewer"} onScrollFrame={() => scrollHook.current()} />
+          <div className="workarea">
+            <Grid doc={state.doc} provider={state.provider} readOnly={net?.role === "viewer"} onScrollFrame={() => scrollHook.current()} />
+            {history && docId && <HistoryPanel docId={docId} canWrite={net?.role === "owner" || net?.role === "editor"} onClose={() => setHistory(false)} />}
+          </div>
           {net?.role !== "viewer" && <BenchPanel doc={state.doc} registerScroll={(fn) => (scrollHook.current = fn)} />}
         </>
       ) : !forbidden ? (
