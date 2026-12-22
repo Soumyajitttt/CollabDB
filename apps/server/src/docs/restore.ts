@@ -1,4 +1,6 @@
 import * as Y from "yjs";
+import type { RestorePreview } from "@collab/shared";
+import { watchActivity, type ActivityEvent } from "./activity";
 
 /** Cell values are JSON (string, number, boolean, null, or an array of strings), so this is enough. */
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -65,4 +67,31 @@ export function applyVersion(current: Y.Doc, target: Y.Doc) {
     }
   }
   syncMap(current.getMap("meta"), target.getMap("meta"));
+}
+
+/**
+ * "What would this restore change?" Runs the real restore on a scratch copy of the live doc and counts the
+ * resulting changes in human terms (cells, rows, columns). The live doc is never touched.
+ */
+export function previewRestore(current: Y.Doc, target: Y.Doc): RestorePreview {
+  const scratch = new Y.Doc();
+  try {
+    Y.applyUpdate(scratch, Y.encodeStateAsUpdate(current));
+    const events: ActivityEvent[] = [];
+    const stop = watchActivity(scratch, (e) => events.push(...e));
+    let changed = false;
+    scratch.on("update", () => { changed = true; });
+    scratch.transact(() => applyVersion(scratch, target), "preview");
+    stop();
+    const count = (pred: (k: string) => boolean) => events.filter((e) => pred(e.kind)).length;
+    return {
+      changed,
+      total: events.length,
+      cells: count((k) => k === "cell_edit"),
+      rows: count((k) => k.startsWith("row_")),
+      columns: count((k) => k.startsWith("column_")),
+    };
+  } finally {
+    scratch.destroy();
+  }
 }

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ActivityFeed } from "./ActivityFeed";
 import { VersionPanel } from "./VersionPanel";
 
-export function HistoryPanel({ docId, canWrite, onClose }: { docId: string; canWrite: boolean; onClose: () => void }) {
+export function HistoryPanel({ docId, canWrite, othersOnline, onClose }: { docId: string; canWrite: boolean; othersOnline: number; onClose: () => void }) {
   const [tab, setTab] = useState<"activity" | "versions">("activity");
   return (
     <aside className="sidepanel" aria-label="History">
@@ -16,7 +16,7 @@ export function HistoryPanel({ docId, canWrite, onClose }: { docId: string; canW
         <button className="icon-btn always" aria-label="Close history" onClick={onClose}>×</button>
       </div>
       <div className="sidepanel-body">
-        {tab === "activity" ? <ActivityFeed docId={docId} /> : <VersionPanel docId={docId} canWrite={canWrite} />}
+        {tab === "activity" ? <ActivityFeed docId={docId} /> : <VersionPanel docId={docId} canWrite={canWrite} othersOnline={othersOnline} />}
       </div>
     </aside>
   );

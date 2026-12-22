@@ -3,10 +3,10 @@ import type { Pool } from "pg";
 import { ZodError } from "zod";
 import {
   ActivityItem, ActivityQuery, AddMemberBody, CreateDocBody, DocIdParam, DocSummary, LoginBody, MemberInfo, PublicUser,
-  RegisterBody, SaveVersionBody, UpdateMemberBody, VersionIdParam, verifyAccessToken,
+  RegisterBody, RestoreBody, SaveVersionBody, UpdateMemberBody, VersionIdParam, verifyAccessToken,
 } from "@collab/shared";
 import type { DocManager } from "../docs/DocManager";
-import { listVersions, restoreVersion, saveVersion } from "../docs/versions";
+import { listVersions, previewVersion, restoreVersion, saveVersion } from "../docs/versions";
 import type { Config } from "../config";
 import { RateLimiter } from "../rateLimiter";
 import { checkPassword, hashPassword } from "./password";
@@ -218,9 +218,19 @@ export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router
     const docId = DocIdParam.parse(req.params.id);
     const versionId = VersionIdParam.parse(req.params.vid);
     if (!(await needRole(req, res, docId, true))) return;
-    const result = await restoreVersion(pool, docManager, docId, versionId, req.userId!, broadcastUpdate);
+    const { saveCurrent } = RestoreBody.parse(req.body ?? {});
+    const result = await restoreVersion(pool, docManager, docId, versionId, req.userId!, broadcastUpdate, saveCurrent);
     if (!result) return void res.status(404).json({ error: "NOT_FOUND" });
-    res.json({ ok: true, changed: result.changed });
+    res.json(result);
+  }));
+
+  r.get("/:id/versions/:vid/preview", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    const versionId = VersionIdParam.parse(req.params.vid);
+    if (!(await needRole(req, res, docId, true))) return;
+    const preview = await previewVersion(pool, docManager, docId, versionId);
+    if (!preview) return void res.status(404).json({ error: "NOT_FOUND" });
+    res.json({ preview });
   }));
 
   r.get("/:id/activity", wrap(async (req, res) => {

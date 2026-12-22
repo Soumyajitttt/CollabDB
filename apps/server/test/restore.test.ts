@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { applyVersion } from "../src/docs/restore";
+import { applyVersion, previewRestore } from "../src/docs/restore";
 import { canon } from "./helpers";
 
 /** Same shape the web app writes: rows/columns are maps of maps; long text is a Y.Text inside a row. */
@@ -133,5 +133,39 @@ describe("applyVersion (restore as a new update)", () => {
     restore(live, target);
     const r9 = live.getMap<Y.Map<unknown>>("rows").get("r9")!;
     expect(r9.get("c2")).toBe(7); // data still there, so a later restore can bring the row back
+  });
+});
+
+describe("previewRestore (dry run)", () => {
+  const base = () =>
+    build((rows, cols) => {
+      cols.set("c1", col("Title", "a0"));
+      rows.set("r1", row("a0", { c1: "one" }));
+    });
+
+  it("counts cells, rows and columns in human terms, and never touches the live doc", () => {
+    const target = base();
+    const live = clone(target);
+    live.transact(() => {
+      live.getMap<Y.Map<unknown>>("rows").get("r1")!.set("c1", "edited");
+      live.getMap<Y.Map<unknown>>("rows").set("r2", row("a1", { c1: "new" }));
+      live.getMap<Y.Map<unknown>>("columns").get("c1")!.set("name", "Renamed");
+    });
+    const before = view(live);
+    const p = previewRestore(live, target);
+    expect(p).toMatchObject({ changed: true, cells: 1, rows: 1, columns: 1, total: 3 });
+    expect(view(live)).toBe(before);
+  });
+
+  it("agrees with the real restore about whether anything changes", () => {
+    const target = base();
+    const same = clone(target);
+    expect(previewRestore(same, target)).toMatchObject({ changed: false, total: 0 });
+    expect(restore(same, target)).toBeNull();
+
+    const different = clone(target);
+    different.transact(() => different.getMap<Y.Map<unknown>>("rows").get("r1")!.set("c1", "x"));
+    expect(previewRestore(different, target).changed).toBe(true);
+    expect(restore(different, target)).not.toBeNull();
   });
 });

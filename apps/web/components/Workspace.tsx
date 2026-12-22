@@ -59,6 +59,7 @@ export function Workspace({ docId }: { docId?: string }) {
     setPaused(!paused);
   };
 
+  const others = uniqueUsers(presence).filter((u) => u.id !== net?.me?.id);
   const forbidden = net?.lastError?.code === "FORBIDDEN";
   const waiting = net && net.unsynced > 0 ? ` · ${net.unsynced} waiting` : "";
   const label = !docId
@@ -78,7 +79,7 @@ export function Workspace({ docId }: { docId?: string }) {
         <h1>CollabDB</h1>
         <span className={`pill ${tone}`} role="status">{label}</span>
         {net?.role && <span className="pill">{net.role}</span>}
-        <PresenceBar me={net?.me ?? null} others={uniqueUsers(presence).filter((u) => u.id !== net?.me?.id)} />
+        <PresenceBar me={net?.me ?? null} others={others} />
         <span className="status" />
         {docId && state?.provider && <button className="btn" onClick={() => setHistory((h) => !h)} aria-pressed={history}>History</button>}
         {net?.role === "owner" && <button className="btn" onClick={() => setSharing(true)}>Share</button>}
@@ -97,7 +98,7 @@ export function Workspace({ docId }: { docId?: string }) {
         <>
           <div className="workarea">
             <Grid doc={state.doc} provider={state.provider} readOnly={net?.role === "viewer"} onScrollFrame={() => scrollHook.current()} />
-            {history && docId && <HistoryPanel docId={docId} canWrite={net?.role === "owner" || net?.role === "editor"} onClose={() => setHistory(false)} />}
+            {history && docId && <HistoryPanel docId={docId} canWrite={net?.role === "owner" || net?.role === "editor"} othersOnline={others.length} onClose={() => setHistory(false)} />}
           </div>
           {net?.role !== "viewer" && <BenchPanel doc={state.doc} registerScroll={(fn) => (scrollHook.current = fn)} />}
         </>

@@ -37,7 +37,7 @@ Sign in as the second account in a private window: you will see each other's ava
 Change the role or remove the person in the Share dialog while they are connected and watch it apply instantly.
 
 **Try history (Week 4):** press **History**. *Activity* shows who changed what; *Versions* lets you save a named version and restore it later
-(everything as it is now is saved first, so a restore can itself be undone). **Undo / Redo** (buttons or Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z) only touch YOUR edits.
+(**Restore…** opens a confirmation that shows what would change, how many other people have the table open, and a checkbox, ticked by default, that keeps the current state first as an automatic version; untick it and you are warned you cannot get the current state back). **Undo / Redo** (buttons or Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z) only touch YOUR edits.
 A column's type can be changed from its header; cells that no longer fit get a warning badge but keep their value.
 
 ## Offline data on this device (Week 4)

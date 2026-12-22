@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { VersionInfo } from "@collab/shared";
-import { listVersions, restoreVersion, saveVersion } from "@/lib/api";
+import type { RestorePreview, RestoreResult, VersionInfo } from "@collab/shared";
+import { listVersions, previewRestore, restoreVersion, saveVersion } from "@/lib/api";
 import { timeAgo } from "@/lib/activityText";
+import { RestoreDialog } from "./RestoreDialog";
 
-export function VersionPanel({ docId, canWrite }: { docId: string; canWrite: boolean }) {
+export function VersionPanel({ docId, canWrite, othersOnline }: { docId: string; canWrite: boolean; othersOnline: number }) {
   const [versions, setVersions] = useState<VersionInfo[] | null>(null);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<VersionInfo | null>(null);
+  const [preview, setPreview] = useState<RestorePreview | null | "error">(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
@@ -17,25 +19,39 @@ export function VersionPanel({ docId, canWrite }: { docId: string; canWrite: boo
   }, [docId]);
   useEffect(refresh, [refresh]);
 
-  const run = async (fn: () => Promise<unknown>, done?: string) => {
+  const run = async <T,>(fn: () => Promise<T>, done?: (r: T) => string) => {
     setBusy(true);
     setMessage(null);
     try {
-      await fn();
-      if (done) setMessage(done);
+      const r = await fn();
+      if (done) setMessage(done(r));
       refresh();
     } catch {
       setMessage("That did not work. Are you online?");
     } finally {
       setBusy(false);
-      setConfirming(null);
     }
+  };
+
+  const openRestore = (v: VersionInfo) => {
+    setRestoring(v);
+    setPreview(null);
+    previewRestore(docId, v.id).then(setPreview).catch(() => setPreview("error"));
+  };
+
+  const confirmRestore = async (saveCurrent: boolean) => {
+    if (!restoring) return;
+    await run(
+      () => restoreVersion(docId, restoring.id, saveCurrent),
+      (r: RestoreResult) => (r.savedCopy ? `Restored. The previous state was saved as “${r.savedCopy.label}”.` : r.changed ? "Restored." : "Nothing needed to change."),
+    );
+    setRestoring(null);
   };
 
   return (
     <div>
       {canWrite && (
-        <form className="version-save" onSubmit={(e) => { e.preventDefault(); void run(async () => { await saveVersion(docId, label); setLabel(""); }, "Version saved."); }}>
+        <form className="version-save" onSubmit={(e) => { e.preventDefault(); void run(async () => { await saveVersion(docId, label); setLabel(""); }, () => "Version saved."); }}>
           <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Name this version (optional)" maxLength={100} aria-label="Version name" />
           <button className="btn primary" disabled={busy}>Save version</button>
         </form>
@@ -47,20 +63,24 @@ export function VersionPanel({ docId, canWrite }: { docId: string; canWrite: boo
         {versions?.map((v) => (
           <li key={v.id}>
             <div className="version-head">
-              <strong className="version-name">{v.label}</strong>
+              <strong className="version-name">{v.label}{v.source === "restore" && <span className="tag-auto" title="Saved automatically when a version was restored">auto</span>}</strong>
               <span className="muted small">{v.createdBy ?? "Someone"} · {timeAgo(v.createdAt)}</span>
             </div>
-            {canWrite && confirming !== v.id && <button className="btn" disabled={busy} onClick={() => setConfirming(v.id)}>Restore…</button>}
-            {canWrite && confirming === v.id && (
-              <div className="confirm">
-                <p className="small">Make the table look like this version? Everything that exists now is saved first as “Before restoring…”, so you can come back.</p>
-                <button className="btn primary" disabled={busy} onClick={() => void run(() => restoreVersion(docId, v.id), "Restored.")}>Restore</button>
-                <button className="btn ghost" onClick={() => setConfirming(null)}>Cancel</button>
-              </div>
-            )}
+            {canWrite && <button className="btn" disabled={busy} onClick={() => openRestore(v)}>Restore…</button>}
           </li>
         ))}
       </ul>
+
+      {restoring && (
+        <RestoreDialog
+          label={restoring.label}
+          preview={preview}
+          othersOnline={othersOnline}
+          busy={busy}
+          onConfirm={(save) => void confirmRestore(save)}
+          onCancel={() => setRestoring(null)}
+        />
+      )}
     </div>
   );
 }

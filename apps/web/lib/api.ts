@@ -1,4 +1,4 @@
-import type { ActivityItem, DocSummary, MemberInfo, VersionInfo } from "@collab/shared";
+import type { ActivityItem, DocSummary, MemberInfo, RestorePreview, RestoreResult, VersionInfo } from "@collab/shared";
 
 export const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL ?? "http://localhost:4000";
 
@@ -43,8 +43,10 @@ export const removeMember = (docId: string, userId: string) =>
 export const listVersions = (docId: string) => serverFetch<{ versions: VersionInfo[] }>(`/docs/${docId}/versions`).then((r) => r.versions);
 export const saveVersion = (docId: string, label: string) =>
   serverFetch<{ version: VersionInfo }>(`/docs/${docId}/versions`, { method: "POST", body: JSON.stringify(label.trim() ? { label } : {}) }).then((r) => r.version);
-export const restoreVersion = (docId: string, versionId: string) =>
-  serverFetch<{ ok: true; changed: boolean }>(`/docs/${docId}/versions/${versionId}/restore`, { method: "POST", body: "{}" });
+export const previewRestore = (docId: string, versionId: string) =>
+  serverFetch<{ preview: RestorePreview }>(`/docs/${docId}/versions/${versionId}/preview`).then((r) => r.preview);
+export const restoreVersion = (docId: string, versionId: string, saveCurrent = true) =>
+  serverFetch<RestoreResult>(`/docs/${docId}/versions/${versionId}/restore`, { method: "POST", body: JSON.stringify({ saveCurrent }) });
 export const listActivity = (docId: string, limit = 50) =>
   serverFetch<{ items: ActivityItem[] }>(`/docs/${docId}/activity?limit=${limit}`).then((r) => r.items);
 

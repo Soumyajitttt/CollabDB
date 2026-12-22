@@ -24,7 +24,21 @@ export const SaveVersionBody = z.object({ label: z.string().trim().max(100).opti
 export const VersionIdParam = z.coerce.number().int().positive();
 export const ActivityQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 
-export interface VersionInfo { id: string; label: string; createdAt: string; createdBy: string | null }
+export interface VersionInfo {
+  id: string;
+  label: string;
+  createdAt: string;
+  createdBy: string | null;
+  /** "restore" = kept automatically when someone restored another version (shown with an "auto" tag). */
+  source: "manual" | "restore";
+}
+
+/** Body of POST .../restore. Saving the current state first is the default; the person can switch it off. */
+export const RestoreBody = z.object({ saveCurrent: z.boolean().default(true) });
+
+/** What a restore WOULD do, computed on a throw-away copy (nothing is changed). */
+export interface RestorePreview { changed: boolean; total: number; cells: number; rows: number; columns: number }
+export interface RestoreResult { ok: true; changed: boolean; savedCopy: { id: string; label: string } | null }
 
 export const ACTIVITY_KINDS = [
   "cell_edit", "row_add", "row_delete", "row_restore", "row_move",

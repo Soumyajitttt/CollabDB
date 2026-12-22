@@ -89,7 +89,8 @@ describe.skipIf(!available)("version history, restore and activity over REST", (
 
     // History was not rewound: the pre-restore state was saved as its own version.
     const list = (await (await api(owner, "GET", `/docs/${docId}/versions`)).json()).versions;
-    expect(list.map((x: { label: string }) => x.label)).toEqual([`Before restoring "v1"`, "v1"]);
+    expect(list.map((x: { label: string }) => x.label)).toEqual([`Auto-saved before restoring "v1"`, "v1"]);
+    expect(list.map((x: { source: string }) => x.source)).toEqual(["restore", "manual"]); // the copy is tagged "auto"
 
     // And that safety copy really holds the later edits, so the restore can itself be undone.
     const undo = list[0];
@@ -117,6 +118,87 @@ describe.skipIf(!available)("version history, restore and activity over REST", (
     expect((await api(owner, "POST", `/docs/${docId}/versions/${v1.id}/restore`)).status).toBe(200);
     const b = track(connect(server, owner.token, docId));
     await waitFor(() => synced(b.provider) && title(b.doc, "r1") === "v1 text", 5000, "restored state after reconnect");
+  });
+
+  describe("restore options and preview", () => {
+    const withVersion = async () => {
+      const ctx = await setup();
+      const o = track(connect(server, ctx.owner.token, ctx.docId));
+      await waitFor(() => synced(o.provider));
+      const rows = o.doc.getMap<Y.Map<unknown>>("rows");
+      rows.set("r1", mkRow("a0", "one"));
+      rows.set("r2", mkRow("a1", "two"));
+      await o.provider.whenFlushed();
+      const v = (await (await api(ctx.owner, "POST", `/docs/${ctx.docId}/versions`, { label: "base" })).json()).version;
+      return { ...ctx, o, rows, v };
+    };
+    const names = async (u: U, docId: string) =>
+      ((await (await api(u, "GET", `/docs/${docId}/versions`)).json()).versions as { label: string; source: string }[]);
+
+    it("saves the current state as an automatic version by default and says so in the answer", async () => {
+      const { owner, docId, o, rows, v } = await withVersion();
+      rows.get("r1")!.set("title", "changed");
+      await o.provider.whenFlushed();
+      const res = await (await api(owner, "POST", `/docs/${docId}/versions/${v.id}/restore`)).json();
+      expect(res).toMatchObject({ ok: true, changed: true, savedCopy: { label: `Auto-saved before restoring "base"` } });
+      await waitFor(() => title(o.doc, "r1") === "one");
+      const list = await names(owner, docId);
+      expect(list[0]).toMatchObject({ label: `Auto-saved before restoring "base"`, source: "restore" });
+      // and it really holds the state from before the restore
+      await api(owner, "POST", `/docs/${docId}/versions/${res.savedCopy.id}/restore`);
+      await waitFor(() => title(o.doc, "r1") === "changed", 4000, "the automatic copy to bring the edit back");
+    });
+
+    it("saveCurrent: false restores without keeping a copy", async () => {
+      const { owner, docId, o, rows, v } = await withVersion();
+      rows.get("r1")!.set("title", "changed");
+      await o.provider.whenFlushed();
+      const res = await (await api(owner, "POST", `/docs/${docId}/versions/${v.id}/restore`, { saveCurrent: false })).json();
+      expect(res).toMatchObject({ changed: true, savedCopy: null });
+      await waitFor(() => title(o.doc, "r1") === "one");
+      expect((await names(owner, docId)).map((x) => x.label)).toEqual(["base"]); // no extra version
+    });
+
+    it("rejects a bad restore body", async () => {
+      const { owner, docId, v } = await withVersion();
+      expect((await api(owner, "POST", `/docs/${docId}/versions/${v.id}/restore`, { saveCurrent: "yes" })).status).toBe(400);
+      expect((await api(owner, "POST", `/docs/${docId}/versions/${v.id}/restore`, { saveCurrent: 1 })).status).toBe(400);
+    });
+
+    it("a restore that would change nothing does nothing: no update, no extra version", async () => {
+      const { owner, docId, v } = await withVersion();
+      const res = await (await api(owner, "POST", `/docs/${docId}/versions/${v.id}/restore`)).json();
+      expect(res).toEqual({ ok: true, changed: false, savedCopy: null });
+      expect((await names(owner, docId)).map((x) => x.label)).toEqual(["base"]);
+    });
+
+    it("preview counts what would change, changes nothing itself, and knows when nothing would", async () => {
+      const { owner, docId, o, rows, v } = await withVersion();
+      const get = async (path = "") => (await api(owner, "GET", `/docs/${docId}/versions/${v.id}/preview${path}`)).json();
+      expect((await get()).preview).toMatchObject({ changed: false, total: 0 });
+
+      rows.get("r1")!.set("title", "edited");
+      rows.get("r2")!.set("title", "edited too");
+      rows.get("r2")!.set("extra", 5);
+      rows.set("r3", mkRow("a2", "brand new"));
+      await o.provider.whenFlushed();
+      const before = Y.encodeStateVector(server.docManager.get(docId)!.doc);
+
+      const p = (await get()).preview;
+      expect(p).toMatchObject({ changed: true, cells: 3, rows: 1, columns: 0, total: 4 });
+      expect(Buffer.from(Y.encodeStateVector(server.docManager.get(docId)!.doc)).equals(Buffer.from(before))).toBe(true); // untouched
+      expect(title(o.doc, "r1")).toBe("edited");
+      expect((await names(owner, docId)).map((x) => x.label)).toEqual(["base"]); // preview saved nothing
+    });
+
+    it("preview follows the same permission and id rules as restore", async () => {
+      const { owner, viewer, stranger, docId, v } = await withVersion();
+      const other = await createDoc(server, owner.id);
+      expect((await api(viewer, "GET", `/docs/${docId}/versions/${v.id}/preview`)).status).toBe(403);
+      expect((await api(stranger, "GET", `/docs/${docId}/versions/${v.id}/preview`)).status).toBe(404);
+      expect((await api(owner, "GET", `/docs/${docId}/versions/abc/preview`)).status).toBe(400);
+      expect((await api(owner, "GET", `/docs/${other}/versions/${v.id}/preview`)).status).toBe(404);
+    });
   });
 
   it("a version belongs to its own document", async () => {

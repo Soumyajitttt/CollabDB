@@ -74,10 +74,11 @@ every socket that user already has open: role change => `doc:role`; removal => `
 |---|---|---|
 | `GET /docs/:id/versions` | any member | manual versions, newest first |
 | `POST /docs/:id/versions {label?}` | owner, editor | 201; saves `encodeStateAsUpdate` as a manual snapshot (`is_auto = false`); blank label becomes "Version YYYY-MM-DD HH:MM UTC" |
-| `POST /docs/:id/versions/:vid/restore` | owner, editor | 200 `{changed}`; 404 if the version belongs to another document; 400 if `:vid` is not a positive integer |
+| `GET /docs/:id/versions/:vid/preview` | owner, editor | `{preview: {changed, total, cells, rows, columns}}`: what a restore would change, computed on a throw-away copy (nothing is modified, nothing is saved) |
+| `POST /docs/:id/versions/:vid/restore {saveCurrent?: boolean}` | owner, editor | 200 `{ok, changed, savedCopy: {id, label} \| null}`; `saveCurrent` defaults to true; 400 if it is not a boolean or `:vid` is not a positive integer; 404 if the version belongs to another document |
 | `GET /docs/:id/activity?limit=50` | any member | newest first, 1 to 200 entries |
 
-**Restore is a new edit, never a rewind.** The server first saves the current state as "Before restoring ...", then compares the live doc with the
+**Restore is a new edit, never a rewind.** If `saveCurrent` is true (the default) the server first keeps the current state as a version labelled `Auto-saved before restoring "<label>"` with `snapshots.source = 'restore'` (shown with an "auto" tag; compaction never deletes it). A restore is a server-made change, so a client's Undo cannot reverse it: this copy is the way back. If the restore would change nothing it does nothing at all (no update, no copy). Then the server compares the live doc with the
 version and writes explicit operations into ONE transaction: fields are set to the version's values, cells the version lacked are removed,
 rows or columns created after the version are soft-deleted (still in the doc, so a later restore can bring them back). That transaction becomes an
 ordinary update: it is stored in `updates` and broadcast as `sync:update` to everyone with the document open. Restoring twice in a row changes nothing the second time.
