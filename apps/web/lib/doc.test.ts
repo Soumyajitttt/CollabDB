@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
-  addColumn, appendRow, cellIsValid, changeColumnType, colsMap, deleteColumn, deleteRow, getCellValue, insertRow,
+  addColumn, appendRow, cellIsValid, changeColumnType, colsMap, deleteColumn, deleteRow, generateRows, getCellValue, insertRow,
   listColumns, listRows, moveRow, moveRowToIndex, renameColumn, restoreRow, seedIfEmpty, setCell, setLongText,
 } from "./doc";
 
@@ -264,5 +264,36 @@ describe("edge cases", () => {
       expect(cellIsValid(col(t as never), null)).toBe(true); // empty always fits
       expect(cellIsValid(col(t as never), "")).toBe(true);
     }
+  });
+});
+
+describe("generateRows (the benchmark helper)", () => {
+  it("writes a value that fits each column's TYPE, whatever its position", () => {
+    // Same shape as a table where the 2nd column was deleted: the checkbox is now the third visible column.
+    const d = new Y.Doc();
+    const last = () => listColumns(d).at(-1)?.order ?? null; // columns are chained one after another, as the app does
+    const title = addColumn(d, "Title", "text", last());
+    const status = addColumn(d, "Status", "select", last(), ["Todo", "Doing", "Done"]);
+    const est = addColumn(d, "Estimate", "number", last());
+    const done = addColumn(d, "Done", "checkbox", last());
+    const when = addColumn(d, "When", "date", last());
+    deleteColumn(d, status);
+
+    generateRows(d, 300, listColumns(d));
+    const cols = listColumns(d);
+    expect(cols.map((c) => c.name)).toEqual(["Title", "Estimate", "Done", "When"]);
+    let bad = 0;
+    for (const r of listRows(d)) for (const c of cols) if (!cellIsValid(c, getCellValue(d, r.id, c.id))) bad++;
+    expect(bad).toBe(0); // no warning badges, no "98" in a checkbox
+    expect(typeof getCellValue(d, listRows(d)[0]!.id, done)).toBe("boolean");
+    expect(typeof getCellValue(d, listRows(d)[0]!.id, est)).toBe("number");
+    expect(getCellValue(d, listRows(d)[0]!.id, title)).toBe("Row 1");
+    expect(getCellValue(d, listRows(d)[0]!.id, when)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+  it("cycles through a select column's options", () => {
+    const d = new Y.Doc();
+    addColumn(d, "Status", "select", null, ["A", "B"]);
+    generateRows(d, 4, listColumns(d));
+    expect(listRows(d).map((r) => getCellValue(d, r.id, listColumns(d)[0]!.id))).toEqual(["A", "B", "A", "B"]);
   });
 });

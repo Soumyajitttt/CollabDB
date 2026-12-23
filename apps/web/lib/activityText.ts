@@ -7,6 +7,18 @@ const named = (s?: string) => (s ? `“${s}”` : "");
 export function describeActivity(item: Pick<ActivityItem, "kind" | "payload">): string {
   const p = item.payload;
   const where = p.rowLabel ? ` in ${named(p.rowLabel)}` : "";
+  if (p.count && p.count > 1) {
+    // One entry standing for many changes made in one go (a bulk insert, a paste).
+    const n = p.count.toLocaleString("en-US");
+    switch (item.kind) {
+      case "row_add": return `added ${n} rows`;
+      case "row_delete": return `deleted ${n} rows`;
+      case "row_restore": return `restored ${n} rows`;
+      case "row_move": return `moved ${n} rows`;
+      case "cell_edit": return `changed ${n} cells`;
+      default: return `made ${n} changes to columns`;
+    }
+  }
   switch (item.kind) {
     case "cell_edit":
       if (p.text) return `edited ${named(p.colName) || "a text cell"}${where}`;

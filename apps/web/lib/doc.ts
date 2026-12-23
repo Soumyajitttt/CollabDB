@@ -231,7 +231,22 @@ function seedStarter(doc: Y.Doc) {
 }
 
 /** Bulk generator used by the 10k-row benchmark. One transaction, evenly spaced order keys. */
-export function generateRows(doc: Y.Doc, count: number, colIds: string[]) {
+/**
+ * One plausible value per column TYPE (never by position: columns get deleted and reordered, and putting a number
+ * into a checkbox column makes every cell a warning). `cols` must be the current visible columns.
+ */
+export function generateValue(col: Pick<ColumnInfo, "type" | "options">, i: number, isFirst: boolean): CellValue {
+  switch (col.type) {
+    case "text": return isFirst ? `Row ${i + 1}` : `Text ${i + 1}`;
+    case "number": return i % 100;
+    case "checkbox": return i % 3 === 0;
+    case "select": return col.options.length ? col.options[i % col.options.length]! : null;
+    case "date": return `2026-${String(1 + (i % 12)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`;
+    default: return null; // longtext stays empty
+  }
+}
+
+export function generateRows(doc: Y.Doc, count: number, cols: Pick<ColumnInfo, "id" | "type" | "options">[]) {
   const rows = rowsMap(doc);
   let prev: string | null = listRows(doc).at(-1)?.order ?? null;
   doc.transact(() => {
@@ -241,7 +256,7 @@ export function generateRows(doc: Y.Doc, count: number, colIds: string[]) {
       const row = new Y.Map<unknown>();
       row.set("_order", key);
       row.set("_deleted", false);
-      colIds.forEach((c, j) => row.set(c, j === 0 ? `Row ${i + 1}` : j === 2 ? i % 100 : null));
+      cols.forEach((c, j) => row.set(c.id, generateValue(c, i, j === 0)));
       rows.set(nanoid(), row);
     }
   }, LOCAL);

@@ -150,6 +150,78 @@ describe.skipIf(!available)("activity feed", () => {
     await dm.shutdown(); await fresh.shutdown();
   });
 
+  describe("bulk changes (the 10,000-row button flooded the feed)", () => {
+    const bulkRows = (c: ReturnType<typeof client>, n: number) =>
+      c.run(() => { for (let i = 0; i < n; i++) c.rows.set(`bulk${i}`, new Y.Map<unknown>([["_order", `b${String(i).padStart(5, "0")}`], ["_deleted", false]])); });
+
+    it("a bulk insert is ONE entry, and entries after it are not stuck behind it (database that answers slowly)", async () => {
+      // Like a database far away: every activity INSERT takes 8 ms.
+      const slow = new Proxy(server.pool, {
+        get(t, p, r) {
+          if (p !== "query") return Reflect.get(t, p, r);
+          return (sql: unknown, ...rest: unknown[]) =>
+            typeof sql === "string" && sql.includes("INSERT INTO activity")
+              ? new Promise((res) => setTimeout(res, 8)).then(() => (t.query as (...a: unknown[]) => unknown)(sql, ...rest))
+              : (t.query as (...a: unknown[]) => unknown)(sql, ...rest);
+        },
+      });
+      const docId = await createDoc(server, ann);
+      const dm = new DocManager(slow, { flushMs: 5, evictAfterMs: 60_000, activityWindowMs: 300 });
+      const md = await dm.acquire(docId);
+      const c = client();
+      dm.applyUpdate(md, bulkRows(c, 1500), ann, () => {});
+      dm.logActivity(md, ann, "version_restored", { label: "v1" });
+
+      const started = Date.now();
+      await dm.activityIdle(md);
+      expect(Date.now() - started).toBeLessThan(1000); // one entry for the bulk + one for the restore, not 1,501 round trips
+      const rows = await feed(docId);
+      expect(rows.filter((r) => r.kind === "row_add")).toHaveLength(1);
+      expect(rows.find((r) => r.kind === "row_add")!.payload.count).toBe(1500);
+      expect(rows.at(-1)!.kind).toBe("version_restored"); // arrives right after, in order
+      await dm.shutdown();
+    });
+
+    it("up to 5 rows in one update are listed one by one; more than that become one entry with a count", async () => {
+      const { send, settle } = await session();
+      const c = client();
+      send(bulkRows(c, 5));
+      expect((await settle()).filter((r) => r.kind === "row_add")).toHaveLength(5);
+      const c2 = client();
+      send(c2.run(() => { for (let i = 0; i < 6; i++) c2.rows.set(`more${i}`, new Y.Map<unknown>([["_order", `m${i}`], ["_deleted", false]])); }));
+      const adds = (await settle()).filter((r) => r.kind === "row_add");
+      expect(adds).toHaveLength(6); // 5 single + 1 collapsed
+      expect(adds.filter((r) => r.payload.count === 6)).toHaveLength(1);
+    });
+
+    it("many cells changed in one transaction are one 'changed N cells' entry", async () => {
+      const { send, settle } = await session();
+      const c = client();
+      send(c.addColumn("n", "N", "a0"));
+      send(bulkRows(c, 3));
+      const many = c.run(() => { for (let i = 0; i < 40; i++) c.rows.get("bulk0")!.set(`col${i}`, i); });
+      send(many);
+      const edits = (await settle()).filter((r) => r.kind === "cell_edit");
+      expect(edits).toHaveLength(1);
+      expect(edits[0]!.payload.count).toBe(40);
+    });
+
+    it("keeps different kinds apart: a collapsed row insert next to one ordinary cell edit", async () => {
+      const { send, settle } = await session();
+      const c = client();
+      send(c.addColumn("t", "T", "a0"));
+      send(c.addRow("r1", "a0"));
+      const both = c.run(() => {
+        for (let i = 0; i < 10; i++) c.rows.set(`x${i}`, new Y.Map<unknown>([["_order", `x${i}`], ["_deleted", false]]));
+        c.rows.get("r1")!.set("t", "hello");
+      });
+      send(both);
+      const all = await settle();
+      expect(all.filter((r) => r.kind === "row_add" && r.payload.count === 10)).toHaveLength(1);
+      expect(all.filter((r) => r.kind === "cell_edit" && r.payload.to === "hello")).toHaveLength(1);
+    });
+  });
+
   it("does not log a duplicate update twice", async () => {
     const { send, settle } = await session();
     const c = client();

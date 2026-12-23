@@ -57,5 +57,7 @@ export interface ActivityPayload {
   to?: string | number | boolean | null;
   text?: boolean; // the edit was typing in a long-text cell
   label?: string; // version label
+  /** More than this one thing changed in one go (a bulk insert, a paste): the entry stands for `count` of them. */
+  count?: number;
 }
 export interface ActivityItem { id: string; kind: ActivityKind; payload: ActivityPayload; createdAt: string; userId: string | null; userName: string | null }

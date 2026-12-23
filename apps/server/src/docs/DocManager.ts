@@ -29,6 +29,24 @@ interface Batch {
 /** One active document: the live Y.Doc plus everything needed to persist it. */
 interface OpenActivity { id: string | null; at: number; payload: ActivityPayload }
 
+/**
+ * One update that changes more than this many things of the same kind (10,000 rows from a bulk insert, a big
+ * paste) is ONE feed entry with a count. Otherwise a single click writes thousands of rows, the feed becomes
+ * unreadable, and every later entry waits behind them in the write queue.
+ */
+const COLLAPSE_ABOVE = 5;
+
+export function collapseBulk(events: ActivityEvent[]): ActivityEvent[] {
+  const byKind = new Map<ActivityKind, ActivityEvent[]>();
+  for (const ev of events) byKind.set(ev.kind, [...(byKind.get(ev.kind) ?? []), ev]);
+  const out: ActivityEvent[] = [];
+  for (const [kind, list] of byKind) {
+    if (list.length > COLLAPSE_ABOVE) out.push({ kind, payload: { count: list.length } });
+    else out.push(...list);
+  }
+  return out;
+}
+
 export class ManagedDoc {
   readonly doc = new Y.Doc();
   /** Live cursors / who is here. Never persisted. */
@@ -221,9 +239,9 @@ export class DocManager {
     const window = this.opts.activityWindowMs ?? 5000;
     const now = Date.now();
     for (const [k, o] of md.activityOpen) if (now - o.at >= window) md.activityOpen.delete(k);
-    for (const ev of events) {
+    for (const ev of collapseBulk(events)) {
       // Typing must not create one entry per keystroke: merge edits to the same cell inside the window.
-      const key = ev.kind === "cell_edit" ? `${userId}|${ev.payload.rowId}|${ev.payload.colId}` : null;
+      const key = ev.kind === "cell_edit" && ev.payload.rowId !== undefined ? `${userId}|${ev.payload.rowId}|${ev.payload.colId}` : null;
       const open = key ? md.activityOpen.get(key) : undefined;
       if (open) {
         open.payload.to = ev.payload.to;

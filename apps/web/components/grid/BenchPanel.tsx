@@ -33,7 +33,7 @@ export function BenchPanel({ doc, registerScroll }: { doc: Y.Doc; registerScroll
   const load = async () => {
     setBusy(true);
     await nextPaint();
-    const cols = listColumns(doc).map((c) => c.id);
+    const cols = listColumns(doc);
     const t0 = performance.now();
     generateRows(doc, 10_000, cols);
     const t1 = performance.now();

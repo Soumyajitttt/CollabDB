@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { getToken, SERVER_URL } from "@/lib/api";
 import { usePresence, useDoc, useSyncState } from "@/lib/useDoc";
+import { useUnsavedWarning } from "@/lib/useUnsavedWarning";
 import { uniqueUsers } from "@/lib/presence";
 import { Grid } from "./grid/Grid";
 import { BenchPanel } from "./grid/BenchPanel";
@@ -25,6 +26,9 @@ export function Workspace({ docId }: { docId?: string }) {
   const [paused, setPaused] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [history, setHistory] = useState(false);
+  // The 10,000-row benchmark writes to the table, so on a real (synced) table it only appears with ?bench=1 in the URL.
+  const [benchFlag, setBenchFlag] = useState(false);
+  useEffect(() => { setBenchFlag(new URLSearchParams(window.location.search).get("bench") === "1"); }, []);
   const scrollHook = useRef<() => void>(() => {});
 
   const wipeLocalAndReload = async () => {
@@ -61,6 +65,9 @@ export function Workspace({ docId }: { docId?: string }) {
 
   const others = uniqueUsers(presence).filter((u) => u.id !== net?.me?.id);
   const forbidden = net?.lastError?.code === "FORBIDDEN";
+  // Closing the tab with changes the server may not have is how offline edits get lost: make the browser ask first.
+  useUnsavedWarning(!!net && (net.pending > 0 || net.unsynced > 0));
+  const showBench = (!docId || benchFlag) && net?.role !== "viewer";
   const waiting = net && net.unsynced > 0 ? ` · ${net.unsynced} waiting` : "";
   const label = !docId
     ? "Saved in this browser"
@@ -100,7 +107,7 @@ export function Workspace({ docId }: { docId?: string }) {
             <Grid doc={state.doc} provider={state.provider} readOnly={net?.role === "viewer"} onScrollFrame={() => scrollHook.current()} />
             {history && docId && <HistoryPanel docId={docId} canWrite={net?.role === "owner" || net?.role === "editor"} othersOnline={others.length} onClose={() => setHistory(false)} />}
           </div>
-          {net?.role !== "viewer" && <BenchPanel doc={state.doc} registerScroll={(fn) => (scrollHook.current = fn)} />}
+          {showBench && <BenchPanel doc={state.doc} registerScroll={(fn) => (scrollHook.current = fn)} />}
         </>
       ) : !forbidden ? (
         <div className="loading">Opening table…</div>

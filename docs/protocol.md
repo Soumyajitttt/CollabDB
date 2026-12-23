@@ -85,6 +85,7 @@ ordinary update: it is stored in `updates` and broadcast as `sync:update` to eve
 
 **Activity** is derived on the server from the Yjs change events of each update (`observeDeep` on `rows` and `columns`), attributed to the user who sent it.
 Edits to the same cell by the same person within 5 seconds are merged into one entry (keeping the first "from" and the last "to"), so typing is not one entry per keystroke.
+**Bulk changes are one entry.** If a single update changes more than 5 things of the same kind (10,000 rows from a bulk insert, a big paste), the feed gets ONE entry with `payload.count` ("added 10,000 rows") instead of one per item. Without this a single click wrote thousands of rows, made the feed unreadable, and every later entry waited behind them in the per-document write queue.
 Loading a document from the database, and a restore, create no per-cell entries (a restore writes one "restored version" entry). Duplicate updates are logged once.
 Not detected: a concurrent edit that LOSES the last-writer-wins race changes nothing in the document, so there is no event to log.
 

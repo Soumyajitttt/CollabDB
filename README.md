@@ -40,6 +40,12 @@ Change the role or remove the person in the Share dialog while they are connecte
 (**Restore…** opens a confirmation that shows what would change, how many other people have the table open, and a checkbox, ticked by default, that keeps the current state first as an automatic version; untick it and you are warned you cannot get the current state back). **Undo / Redo** (buttons or Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z) only touch YOUR edits.
 A column's type can be changed from its header; cells that no longer fit get a warning badge but keep their value.
 
+**Benchmark panel:** on a table that is saved on the server it is hidden (it writes 10,000 rows into the table). Add `?bench=1` to the URL to show it. On the local-only page (`/local`) it is always visible.
+
+**Closing a tab with unsynced edits:** while edits exist that the server may not have, the browser asks "Leave site?" before the tab or window closes. Private/incognito windows delete ALL site data when closed (including edits that never reached the server); that is the browser's rule, not something the app can undo. For offline testing use a normal window or a separate browser profile.
+
+**Tidying old activity floods:** `npm run tidy:activity -w apps/server` reports bursts of more than 5 similar "row" entries in one minute; add `-- --apply` to fold each into one entry with a count.
+
 ## Offline data on this device (Week 4)
 Tables you open are kept in this browser so you can keep working offline. The **Sign out** button asks what to do with them:
 *Remove* (the default, recommended on shared computers) or *Keep* (only offered once you tick "This is my personal device").

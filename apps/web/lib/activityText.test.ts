@@ -21,6 +21,17 @@ describe("describeActivity", () => {
   });
 });
 
+describe("bulk entries", () => {
+  it("say how many instead of listing them", () => {
+    expect(describeActivity({ kind: "row_add", payload: { count: 10000 } })).toBe("added 10,000 rows");
+    expect(describeActivity({ kind: "cell_edit", payload: { count: 40 } })).toBe("changed 40 cells");
+    expect(describeActivity({ kind: "row_delete", payload: { count: 7 } })).toBe("deleted 7 rows");
+  });
+  it("a count of 1 reads like a normal entry", () => {
+    expect(describeActivity({ kind: "row_add", payload: { count: 1 } })).toBe("added a row");
+  });
+});
+
 describe("timeAgo", () => {
   const now = Date.parse("2026-12-24T12:00:00Z");
   it("uses friendly units", () => {
