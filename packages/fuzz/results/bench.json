@@ -1,0 +1,31 @@
+{
+  "node": "v22.24.0",
+  "updateSize": {
+    "oneCellEditBytes": 36,
+    "fullState10kRowsBytes": 1938983
+  },
+  "softDeleteGrowth": [
+    {
+      "cycles": 0,
+      "bytes": 1392
+    },
+    {
+      "cycles": 5000,
+      "bytes": 338966
+    },
+    {
+      "cycles": 10000,
+      "bytes": 693967
+    },
+    {
+      "cycles": 15000,
+      "bytes": 1053967
+    },
+    {
+      "cycles": 20000,
+      "bytes": 1413968
+    }
+  ],
+  "heapPerDoc1kRowsMB": 3.01,
+  "applyUpdatesPerSecondInMemory": 105688
+}

@@ -1,0 +1,38 @@
+diff --git a/node_modules/yjs/dist/yjs.cjs b/node_modules/yjs/dist/yjs.cjs
+index a29f8ef..37286e7 100644
+--- a/node_modules/yjs/dist/yjs.cjs
++++ b/node_modules/yjs/dist/yjs.cjs
+@@ -9948,7 +9948,13 @@ class Item extends AbstractStruct {
+     if (offset > 0) {
+       this.id.clock += offset;
+       this.left = getItemCleanEnd(transaction, transaction.doc.store, createID(this.id.client, this.id.clock - 1));
+-      this.origin = this.left.lastId;
++      if (this.left.constructor === GC) {
++        // collab-db patch: the first part of this struct was garbage collected, so its parent is gone
++        this.left = null;
++        this.parent = null;
++      } else {
++        this.origin = this.left.lastId;
++      }
+       this.content = this.content.splice(offset);
+       this.length -= offset;
+     }
+diff --git a/node_modules/yjs/dist/yjs.mjs b/node_modules/yjs/dist/yjs.mjs
+index bd77560..56e99e9 100644
+--- a/node_modules/yjs/dist/yjs.mjs
++++ b/node_modules/yjs/dist/yjs.mjs
+@@ -9911,7 +9911,13 @@ class Item extends AbstractStruct {
+     if (offset > 0) {
+       this.id.clock += offset;
+       this.left = getItemCleanEnd(transaction, transaction.doc.store, createID(this.id.client, this.id.clock - 1));
+-      this.origin = this.left.lastId;
++      if (this.left.constructor === GC) {
++        // collab-db patch: the first part of this struct was garbage collected, so its parent is gone
++        this.left = null;
++        this.parent = null;
++      } else {
++        this.origin = this.left.lastId;
++      }
+       this.content = this.content.splice(offset);
+       this.length -= offset;
+     }

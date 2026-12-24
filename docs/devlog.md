@@ -141,3 +141,10 @@ Tests: server 96 (+8), web 54 (+9: dialog behaviour with the checkbox, warning, 
 - *Offline edits made in an incognito window were gone after closing it.* Not an app bug: a private window deletes all site data (IndexedDB, localStorage, cookies) when it closes, so edits that never reached the server cannot survive. Added a `beforeunload` confirmation while unsynced edits exist (tested). Offline tests should use a normal window or another browser profile.
 - *The benchmark button* is hidden on synced tables unless the URL has `?bench=1`; always shown on `/local`.
 Tests: server 103, web 61, shared 6 = 170.
+
+## Week 5: fuzzing and benchmarks
+- New `packages/fuzz` (three layers, fast-check, regression cases). Five real bugs found and fixed; see `docs/benchmarks.md`.
+- Offline table list: a table with no copy on this device now says so instead of opening empty.
+- CI: the small fuzz runs inside `npm test`; the 1000+ profile runs nightly or by hand.
+- Playwright offline test (`e2e/offline.spec.ts`): two users go offline, edit, reconnect, reload. A second test covers the offline table list. Run: `npx playwright install chromium`, then `npm run test:e2e`.
+- Known: the server IP limiter (60 burst, 5/s) is shared by everyone behind one IP. An update over the size cap is still not recoverable by retrying.

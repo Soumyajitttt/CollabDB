@@ -1,0 +1,25 @@
+{
+  "name": "@collab/fuzz",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "fuzz:big": "cross-env FUZZ_PROFILE=big vitest run",
+    "bench": "node --expose-gc ../../node_modules/vite-node/vite-node.mjs src/bench.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@collab/shared": "*",
+    "@collab/sync": "*",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "cross-env": "^7.0.3",
+    "fast-check": "^3.23.2",
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.2",
+    "vitest": "^2.1.2"
+  }
+}

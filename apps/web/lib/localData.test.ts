@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   IDBAccess, KV, isPersonalDevice, listDirty, loadList, loadSyncedSV, markDirty, registerDoc, saveList, saveSyncedSV,
-  setPersonalDevice, wipeUserData,
+  setPersonalDevice, wipeUserData, idbName, tablesOnDevice,
 } from "./localData";
 
 const memoryKV = (): KV & { dump(): Record<string, string> } => {
@@ -114,5 +114,31 @@ describe("wipeUserData (only the explicit sign-out calls this)", () => {
 
   it("is a no-op for a user with nothing stored", async () => {
     expect(await wipeUserData(memoryKV(), fakeIDB(), "nobody")).toBe(0);
+  });
+});
+
+describe("tablesOnDevice (offline list, item 7)", () => {
+  const memory = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  };
+  const idb = (names?: string[]) => ({
+    deleteDatabase: async () => {},
+    ...(names && { listDatabases: async () => names }),
+  });
+
+  it("knows registered tables and nothing else", async () => {
+    const kv = memory();
+    registerDoc(kv, "ann", "t1");
+    const on = await tablesOnDevice(kv, idb(), "ann");
+    expect(on.has("t1")).toBe(true);
+    expect(on.has("t2")).toBe(false);
+  });
+
+  it("also finds older databases, and never another user's", async () => {
+    const kv = memory();
+    registerDoc(kv, "bob", "bobs");
+    const on = await tablesOnDevice(kv, idb([idbName("ann", "old"), idbName("bob", "bobs")]), "ann");
+    expect([...on]).toEqual(["old"]);
   });
 });

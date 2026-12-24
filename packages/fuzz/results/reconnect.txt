@@ -1,0 +1,8 @@
+
+Reconnect after offline edits (same machine, local Postgres)
+
+offline edits   update size   server ack    other client has it
+          100          1 KiB        30 ms           11 ms
+         1000          9 KiB        46 ms           34 ms
+        10000         89 KiB        89 ms           81 ms
+

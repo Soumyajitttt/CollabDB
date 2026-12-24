@@ -1,0 +1,6 @@
+
+Sync latency over 300 edits (same machine, client + server in one process)
+
+edit -> visible on other client    p50    1.9 ms   p95    2.6 ms   p99    4.0 ms   max    7.7 ms
+edit -> server ack (persisted)     p50   23.7 ms   p95   24.9 ms   p99   28.3 ms   max   33.9 ms
+

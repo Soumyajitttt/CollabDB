@@ -10,7 +10,7 @@
   "dependencies": {
     "@collab/shared": "*",
     "socket.io-client": "^4.8.0",
-    "yjs": "^13.6.20",
+    "yjs": "13.6.33",
     "y-protocols": "^1.0.6",
     "lib0": "^0.2.99"
   },

@@ -42,6 +42,8 @@ export interface SyncProviderOptions {
   /** Reconnect backoff bounds in ms. */
   reconnectMinMs?: number;
   reconnectMaxMs?: number;
+  /** Replaces the Socket.IO connection. Only the fuzz harness uses this (simulated network). */
+  createSocket?: () => Socket;
 }
 
 /** Socket.IO delivers binary as Buffer (Node), ArrayBuffer or Uint8Array (browser). */
@@ -61,7 +63,7 @@ const FATAL = new Set(["FORBIDDEN", "UNAUTHORIZED"]);
  */
 export class SyncProvider {
   readonly doc: Y.Doc;
-  private opts: Required<Omit<SyncProviderOptions, "persistence">> & Pick<SyncProviderOptions, "persistence">;
+  private opts: Required<Omit<SyncProviderOptions, "persistence" | "createSocket">> & Pick<SyncProviderOptions, "persistence" | "createSocket">;
   private socket: Socket;
   private state: SyncState = { status: "connecting", role: null, me: null, pending: 0, unsynced: 0, lastError: null };
   private lastSyncedSV: Uint8Array | null = null;
@@ -91,7 +93,7 @@ export class SyncProvider {
   constructor(doc: Y.Doc, options: SyncProviderOptions) {
     this.doc = doc;
     this.opts = { batchMs: 15, reconnectMinMs: 500, reconnectMaxMs: 10_000, ...options };
-    this.socket = io(this.opts.url, {
+    this.socket = this.opts.createSocket?.() ?? io(this.opts.url, {
       transports: ["websocket"],
       reconnection: true,
       reconnectionDelay: this.opts.reconnectMinMs,
@@ -179,7 +181,6 @@ export class SyncProvider {
     });
 
     s.on(EV.DOC_JOINED, (p: DocJoinedPayload) => {
-      this.rejoinCount = 0;
       this.set({ role: p.role, me: p.user, lastError: null });
       s.emit(EV.SYNC_STEP1, { docId: this.opts.docId, stateVector: Y.encodeStateVector(this.doc) });
     });
@@ -226,9 +227,10 @@ export class SyncProvider {
       if (FATAL.has(e.code)) {
         this.fatal = true;
         s.disconnect();
-      } else if (e.code === "INTERNAL" && this.state.status !== "synced") {
-        // The server hit a transient problem (e.g. its database was unreachable) before the
-        // handshake finished. The socket is fine, so just ask to join again after a pause.
+      } else if (e.code === "INTERNAL" || e.code === "RATE_LIMITED") {
+        // The server dropped something we sent (rate limit, or a transient problem such as an unreachable
+        // database). The socket is fine and nothing would ever re-send it, so redo the handshake after a
+        // pause: it sends exactly what the server is missing.
         this.scheduleRejoin();
       }
     });
@@ -257,6 +259,12 @@ export class SyncProvider {
       this.rejoinTimer = null;
       if (this.destroyed || this.fatal || !this.socket.connected) return;
       this.gotStep2 = this.gotRequest = false;
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
+      this.buffer = [];
+      this.unacked.clear(); // the handshake's diff covers whatever was rejected
+      this.set({ status: "syncing", pending: 0 });
+      this.scheduleUnsynced();
       this.socket.emit(EV.DOC_JOIN, { docId: this.opts.docId });
     }, delay);
   }
@@ -318,6 +326,7 @@ export class SyncProvider {
   /** Called whenever we might have just become fully in sync with the server. */
   private checkSynced() {
     if (this.state.status !== "synced" || this.unacked.size > 0 || this.buffer.length > 0) return;
+    this.rejoinCount = 0;
     this.lastSyncedSV = Y.encodeStateVector(this.doc);
     this.opts.persistence?.save(this.lastSyncedSV);
     if (this.unsyncedTimer) clearTimeout(this.unsyncedTimer);

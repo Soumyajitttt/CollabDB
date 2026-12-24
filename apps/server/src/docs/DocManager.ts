@@ -91,6 +91,7 @@ export class ManagedDoc {
 export class DocManager {
   private docs = new Map<string, ManagedDoc>();
   private loading = new Map<string, Promise<ManagedDoc>>();
+  private closed = false;
 
   private compactTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -179,7 +180,7 @@ export class DocManager {
     }
     // An update with missing dependencies parks in pendingStructs without firing 'update'.
     // Persist it anyway so a restart doesn't lose it.
-    const parked = md.doc.store.pendingStructs !== null;
+    const parked = md.doc.store.pendingStructs !== null || md.doc.store.pendingDs !== null;
 
     if (changed || parked) {
       this.enqueue(md, update, userId, onPersisted);
@@ -375,6 +376,7 @@ export class DocManager {
   }
 
   private scheduleEvict(md: ManagedDoc) {
+    if (this.closed) return; // shutting down: everything gets flushed there, and the pool is about to end
     if (md.evictTimer) clearTimeout(md.evictTimer);
     md.evictTimer = setTimeout(async () => {
       md.evictTimer = null;
@@ -385,6 +387,9 @@ export class DocManager {
       if (md.rowsSinceSnapshot > 0) await this.compact(md); // leave the doc cheap to load next time
       if (md.clients > 0) return;
       await md.activityChain;
+      // Someone may have joined (or joined, edited and left again) while we were waiting.
+      if (md.clients > 0 || md.evictTimer) return;
+      if (md.hasPendingWrites) return this.scheduleEvict(md);
       if (md.retryTimer) clearTimeout(md.retryTimer);
       md.stopActivity?.();
       md.awareness.destroy();
@@ -395,10 +400,12 @@ export class DocManager {
 
   /** Flush everything and stop timers (graceful shutdown). */
   async shutdown() {
+    this.closed = true;
     if (this.compactTimer) clearInterval(this.compactTimer);
     for (const md of this.docs.values()) {
       await md.activityChain;
       md.stopActivity?.();
+      md.stopActivity = null; // shutdown() may run a second time (see server.close)
       md.awareness.destroy();
       if (md.evictTimer) clearTimeout(md.evictTimer);
       if (md.retryTimer) clearTimeout(md.retryTimer);

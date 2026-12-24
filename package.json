@@ -14,6 +14,12 @@
     "migrate": "npm run migrate -w apps/server",
     "build": "npm run build -w apps/web",
     "test": "npm run test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "postinstall": "patch-package",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "patch-package": "^8.0.0"
   }
 }

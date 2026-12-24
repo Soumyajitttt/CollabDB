@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import type { DocSummary } from "@collab/shared";
 import { createDocument, listDocs } from "@/lib/api";
-import { browserKV } from "@/lib/browserStorage";
-import { loadList, saveList } from "@/lib/localData";
+import { browserIDB, browserKV } from "@/lib/browserStorage";
+import { loadList, saveList, tablesOnDevice } from "@/lib/localData";
 import { SignOutDialog } from "./SignOutDialog";
 
 type Item = Pick<DocSummary, "id" | "name" | "role">;
@@ -20,6 +20,8 @@ export function DocList() {
   const [name, setName] = useState("");
   const [opening, setOpening] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [onDevice, setOnDevice] = useState<Set<string>>(new Set()); // only meaningful for the saved list
+  const [notHere, setNotHere] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userId) return;
@@ -32,11 +34,14 @@ export function DocList() {
         setError(null);
         saveList(browserKV, userId, d); // id, name and role only
       })
-      .catch(() => {
+      .catch(async () => {
         if (!alive) return;
         // Server or database unreachable: fall back to the last list saved for THIS user on this device.
         const cached = loadList(browserKV, userId);
         if (cached) {
+          const here = await tablesOnDevice(browserKV, browserIDB, userId);
+          if (!alive) return;
+          setOnDevice(here);
           setDocs(cached.docs);
           setSavedAt(cached.savedAt);
         } else {
@@ -83,19 +88,31 @@ export function DocList() {
       <ul className="doclist">
         {docs?.map((d) => (
           <li key={d.id}>
-            {/* The whole card is the link, so a click anywhere on it opens the table. */}
-            <Link
-              href={`/doc/${d.id}`}
-              className="doccard"
-              aria-busy={opening === d.id}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // opening in a new tab
-                setOpening(d.id);
-              }}
-            >
-              <span className="doccard-name">{d.name}</span>
-              {opening === d.id ? <span className="muted small">Opening…</span> : <span className="pill">{d.role}</span>}
-            </Link>
+            {savedAt !== null && !onDevice.has(d.id) ? (
+              // Opening it offline would show an empty grid, as if the table had no data.
+              <>
+                <button type="button" className="doccard" onClick={() => setNotHere(d.id)}>
+                  <span className="doccard-name">{d.name}</span>
+                  <span className="muted small">Not on this device</span>
+                </button>
+                {notHere === d.id && (
+                  <p className="form-error" role="alert">This table can’t be opened offline on this device. Open it once while connected first.</p>
+                )}
+              </>
+            ) : (
+              <Link
+                href={`/doc/${d.id}`}
+                className="doccard"
+                aria-busy={opening === d.id}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // opening in a new tab
+                  setOpening(d.id);
+                }}
+              >
+                <span className="doccard-name">{d.name}</span>
+                {opening === d.id ? <span className="muted small">Opening…</span> : <span className="pill">{d.role}</span>}
+              </Link>
+            )}
           </li>
         ))}
       </ul>

@@ -175,3 +175,4 @@ a { color: var(--accent); }
 .warn-line { margin: 8px 0; }
 .check-block { margin: 12px 0 4px; }
 .check-block p { margin: 4px 0 0 26px; }
+button.doccard { width: 100%; font: inherit; text-align: left; cursor: pointer; }

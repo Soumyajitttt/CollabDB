@@ -1,0 +1,10 @@
+
+Compaction after a 50,000-update session
+
+                        before         after
+rows in updates          50000             0
+bytes stored          1542 KiB       530 KiB
+load time (median of 3)   259 ms      124 ms
+
+compaction itself took 71 ms
+

@@ -101,6 +101,19 @@ export const isPersonalDevice = (kv: KV) => kv.getItem(key.personal) === "1";
 export const setPersonalDevice = (kv: KV, yes: boolean) => (yes ? kv.setItem(key.personal, "1") : kv.removeItem(key.personal));
 
 /**
+ * Which tables have a copy on this device: the user's registry, plus the browser's database list where it has one
+ * (tables opened before the registry existed). Offline, any other table would open as an empty grid.
+ */
+export async function tablesOnDevice(kv: KV, idb: IDBAccess, userId: string): Promise<Set<string>> {
+  const ids = new Set(readIds(kv, key.registry(userId)));
+  const prefix = `collab-db:${userId}:`;
+  for (const name of (await idb.listDatabases?.().catch(() => [])) ?? []) {
+    if (name.startsWith(prefix)) ids.add(name.slice(prefix.length));
+  }
+  return ids;
+}
+
+/**
  * Delete everything this device holds for the user: table contents, markers, the list.
  * Returns how many tables were removed. Never called except from the explicit sign-out dialog.
  */

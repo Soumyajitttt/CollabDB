@@ -1,5 +1,10 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 21 * * *"
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -21,3 +26,26 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env: { E2E_DATABASE_URL: "postgres://collab:collab@localhost:5432/collabdb" }
+  # The full 1000+ run fuzz: nightly and on demand (the small profile already runs inside `npm test`).
+  fuzz-big:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: collab, POSTGRES_PASSWORD: collab, POSTGRES_DB: collabdb }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U collab -d collabdb" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://collab:collab@localhost:5432/collabdb
+      REQUIRE_DB: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run fuzz:big -w packages/fuzz

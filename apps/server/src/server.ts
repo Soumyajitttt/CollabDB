@@ -69,6 +69,7 @@ export async function startServer(config: Config, log: (m: string) => void = () 
       closed = true;
       await docManager.shutdown();
       await new Promise<void>((resolve) => io.close(() => resolve()));
+      await docManager.shutdown(); // anything that arrived between the first flush and the sockets closing
       await pool.end();
     },
   };
