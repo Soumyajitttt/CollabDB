@@ -35,6 +35,7 @@ export function describeActivity(item: Pick<ActivityItem, "kind" | "payload">): 
     case "column_delete": return `deleted the column ${named(p.colName) || ""}`.trim();
     case "column_restore": return `restored the column ${named(p.colName) || ""}`.trim();
     case "version_saved": return `saved the version ${named(p.label)}`;
+    case "version_deleted": return `deleted the version ${named(p.label)}`;
     case "version_restored": return `restored the version ${named(p.label)}`;
     default: return "made a change";
   }

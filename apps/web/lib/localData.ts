@@ -113,6 +113,14 @@ export async function tablesOnDevice(kv: KV, idb: IDBAccess, userId: string): Pr
   return ids;
 }
 
+/** A table was deleted: drop this device's copy and markers, so sign-out does not warn about it. */
+export async function forgetDoc(kv: KV, idb: IDBAccess, userId: string, docId: string) {
+  markDirty(kv, userId, docId, false);
+  writeIds(kv, key.registry(userId), readIds(kv, key.registry(userId)).filter((i) => i !== docId));
+  kv.removeItem(key.sv(userId, docId));
+  await idb.deleteDatabase(idbName(userId, docId));
+}
+
 /**
  * Delete everything this device holds for the user: table contents, markers, the list.
  * Returns how many tables were removed. Never called except from the explicit sign-out dialog.

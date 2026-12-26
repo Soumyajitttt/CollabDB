@@ -6,7 +6,7 @@ import {
   RegisterBody, RestoreBody, SaveVersionBody, UpdateMemberBody, VersionIdParam, verifyAccessToken,
 } from "@collab/shared";
 import type { DocManager } from "../docs/DocManager";
-import { listVersions, previewVersion, restoreVersion, saveVersion } from "../docs/versions";
+import { listVersions, previewVersion, restoreVersion, saveVersion, deleteVersion } from "../docs/versions";
 import type { Config } from "../config";
 import { RateLimiter } from "../rateLimiter";
 import { checkPassword, hashPassword } from "./password";
@@ -84,10 +84,12 @@ export interface DocsHooks {
   docManager: DocManager;
   /** Sends a server-made update (restore) to everyone who has the document open. */
   broadcastUpdate: (docId: string, update: Uint8Array) => void;
+  /** Called after a table was deleted. */
+  onDocumentDeleted: (docId: string) => Promise<void>;
 }
 
 export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router {
-  const { onMembershipChanged, docManager, broadcastUpdate } = hooks;
+  const { onMembershipChanged, docManager, broadcastUpdate, onDocumentDeleted } = hooks;
   const r = Router();
   r.use(requireAuth(config));
 
@@ -124,6 +126,17 @@ export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router
     } finally {
       client.release();
     }
+  }));
+
+  // Owner only. Members, updates, versions and activity go with it (ON DELETE CASCADE).
+  r.delete("/:id", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    const me = await roleOf(docId, req.userId!);
+    if (!me) return void res.status(404).json({ error: "NOT_FOUND" });
+    if (me !== "owner") return void res.status(403).json({ error: "FORBIDDEN" });
+    await pool.query("DELETE FROM documents WHERE id = $1", [docId]);
+    await onDocumentDeleted(docId);
+    res.json({ ok: true });
   }));
 
   // ---- sharing ----
@@ -222,6 +235,16 @@ export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router
     const result = await restoreVersion(pool, docManager, docId, versionId, req.userId!, broadcastUpdate, saveCurrent);
     if (!result) return void res.status(404).json({ error: "NOT_FOUND" });
     res.json(result);
+  }));
+
+  r.delete("/:id/versions/:vid", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    const versionId = VersionIdParam.parse(req.params.vid);
+    const me = await needRole(req, res, docId, true);
+    if (!me) return;
+    if (me !== "owner") return void res.status(403).json({ error: "FORBIDDEN" });
+    if (!(await deleteVersion(pool, docManager, docId, versionId, req.userId!))) return void res.status(404).json({ error: "NOT_FOUND" });
+    res.json({ ok: true });
   }));
 
   r.get("/:id/versions/:vid/preview", wrap(async (req, res) => {

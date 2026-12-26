@@ -65,6 +65,8 @@ export class ManagedDoc {
   rowsSinceSnapshot = 0;
   lastCompactAt = Date.now();
   clients = 0;
+  /** The table was deleted: nothing about it may be written any more. */
+  discarded = false;
   seq = 0; // last seq written (or loaded)
   batch: Batch | null = null;
   flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -203,6 +205,24 @@ export class DocManager {
     if (!md.flushTimer) md.flushTimer = setTimeout(() => void this.flush(md), this.opts.flushMs);
   }
 
+  /** The table was deleted: forget the in-memory copy without writing it. */
+  async discard(docId: string) {
+    const md = this.docs.get(docId) ?? (await this.loading.get(docId));
+    if (!md) return;
+    md.discarded = true;
+    for (const t of [md.flushTimer, md.evictTimer, md.retryTimer]) if (t) clearTimeout(t);
+    md.flushTimer = md.evictTimer = md.retryTimer = null;
+    md.batch = null;
+    md.failed = [];
+    md.stopActivity?.();
+    md.stopActivity = null;
+    this.docs.delete(docId);
+    await md.chain;
+    await md.activityChain;
+    md.awareness.destroy();
+    md.doc.destroy();
+  }
+
   /** Load the doc for the duration of `fn` (used by REST handlers when nobody has the doc open). */
   async withDoc<T>(docId: string, fn: (md: ManagedDoc) => Promise<T>): Promise<T> {
     const md = await this.acquire(docId);
@@ -339,7 +359,7 @@ export class DocManager {
    * Assumes one process owns a document at a time (as the rest of the server does).
    */
   private async compactNow(md: ManagedDoc) {
-    if (md.rowsSinceSnapshot === 0 || md.batch || md.failed.length > 0) return; // nothing to fold, or not all persisted yet
+    if (md.discarded || md.rowsSinceSnapshot === 0 || md.batch || md.failed.length > 0) return; // nothing to fold, or not all persisted yet
     const upTo = md.seq;
     // May include edits that are applied in memory but not written yet. That is harmless: they get a
     // higher seq and are re-applied on load, and applying an update twice changes nothing.
@@ -363,6 +383,7 @@ export class DocManager {
   }
 
   private async writePending(md: ManagedDoc) {
+    if (md.discarded) return;
     if (md.batch) {
       md.failed.push(md.batch);
       md.batch = null;
@@ -373,6 +394,7 @@ export class DocManager {
       try {
         await this.insertUpdate(md, merged, b.userId);
       } catch (e) {
+        if (md.discarded) return;
         this.opts.log?.(`persist failed for ${md.id}: ${(e as Error).message}; retrying`);
         if (!md.retryTimer) {
           md.retryTimer = setTimeout(() => {
@@ -410,7 +432,7 @@ export class DocManager {
   }
 
   private scheduleEvict(md: ManagedDoc) {
-    if (this.closed) return; // shutting down: everything gets flushed there, and the pool is about to end
+    if (this.closed || md.discarded) return; // shutting down: everything gets flushed there, and the pool is about to end
     if (md.evictTimer) clearTimeout(md.evictTimer);
     md.evictTimer = setTimeout(async () => {
       md.evictTimer = null;
@@ -421,6 +443,7 @@ export class DocManager {
       if (md.rowsSinceSnapshot > 0) await this.compact(md); // leave the doc cheap to load next time
       if (md.clients > 0) return;
       await md.activityChain;
+      if (md.discarded) return;
       // Someone may have joined (or joined, edited and left again) while we were waiting.
       if (md.clients > 0 || md.evictTimer) return;
       if (md.hasPendingWrites) return this.scheduleEvict(md);

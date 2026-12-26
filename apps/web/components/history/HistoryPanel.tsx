@@ -9,7 +9,7 @@ const MAX_W = 640;
 const WIDTH_KEY = "collab-db:panel-width";
 const clamp = (w: number) => Math.max(MIN_W, Math.min(w, MAX_W, window.innerWidth * 0.6));
 
-export function HistoryPanel({ view, docId, canWrite, othersOnline }: { view: "activity" | "versions"; docId: string; canWrite: boolean; othersOnline: number }) {
+export function HistoryPanel({ view, docId, canWrite, canDelete, othersOnline }: { view: "activity" | "versions"; docId: string; canWrite: boolean; canDelete: boolean; othersOnline: number }) {
   const title = view === "activity" ? "History" : "Versions";
   // Remembered across close/reopen and page reloads. The panel only mounts after a click, so storage is available.
   const [width, setWidth] = useState(() => {
@@ -44,7 +44,7 @@ export function HistoryPanel({ view, docId, canWrite, othersOnline }: { view: "a
         <h2>{title}</h2>
       </div>
       <div className="sidepanel-body">
-        {view === "activity" ? <ActivityFeed docId={docId} /> : <VersionPanel docId={docId} canWrite={canWrite} othersOnline={othersOnline} />}
+        {view === "activity" ? <ActivityFeed docId={docId} /> : <VersionPanel docId={docId} canWrite={canWrite} canDelete={canDelete} othersOnline={othersOnline} />}
       </div>
     </aside>
   );

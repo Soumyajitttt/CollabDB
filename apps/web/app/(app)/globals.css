@@ -448,7 +448,7 @@ body:has(.home) { background: #0e0e0e; }
 .home-cols::before { content: ""; flex: none; width: 6px; } /* lines up with the row dot */
 .home-cols > span, .home .doccard > .doccard-name, .home .doccard > .doccard-members, .home .doccard > :last-child { flex: 1 1 0; min-width: 0; }
 .home-cols > span:nth-child(2), .doccard-members { display: flex; justify-content: center; }
-.home-cols > span:last-child, .home .doccard > :last-child { text-align: right; }
+.home-cols > span:last-of-type, .home .doccard > :last-child { text-align: right; }
 .home .doccard .avatar { border: 2px solid var(--bg); }
 .home .doccard .avatar + .avatar { margin-left: -8px; }
 .home .doccard .avatar.more { background: #333333; }
@@ -525,3 +525,18 @@ select option { background: #171717; color: #ededed; }
 .col-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
 .col-resizer:hover::after, .col-resizer:active::after, .col-resizer:focus-visible::after { background: var(--accent); }
 .col-resizer:focus-visible { outline: none; }
+
+/* delete buttons on table rows and versions */
+.row-action { flex: none; width: 32px; height: 32px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 8px !important; background: transparent; color: var(--muted); }
+button.row-action { cursor: pointer; }
+button.row-action:hover:not(:disabled), button.row-action:focus-visible { color: var(--danger); background: #ffffff0d; }
+.home-table li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+.home .home-table li > .doccard { flex: 1; width: auto; min-width: 0; border: 0; }
+.home-table li > .form-error { order: 1; flex-basis: 100%; }
+.home-cols > .row-action { height: auto; margin-left: -8px; }
+
+/* no tables yet */
+.home-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 56px 16px; text-align: center; border: 1px dashed var(--line); border-radius: 24px; }
+.home-empty-icon { width: 32px; height: 32px; color: var(--muted); }
+.home-empty h2 { margin: 4px 0 0; font: 700 20px/1.2 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.02em; }
+.home-empty p { margin: 0 0 12px; max-width: 360px; color: var(--muted); }

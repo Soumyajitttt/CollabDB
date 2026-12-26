@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRightStartOnRectangleIcon, MagnifyingGlassIcon, PlusIcon, TableCellsIcon } from "@heroicons/react/24/outline";
+import { ArrowRightStartOnRectangleIcon, MagnifyingGlassIcon, PlusIcon, TableCellsIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useSession } from "next-auth/react";
 import { colorForUser, initials, type DocSummary, type MemberInfo } from "@collab/shared";
-import { createDocument, listDocs, listMembers } from "@/lib/api";
+import { createDocument, deleteDocument, listDocs, listMembers } from "@/lib/api";
 import { browserIDB, browserKV } from "@/lib/browserStorage";
-import { loadList, saveList, tablesOnDevice } from "@/lib/localData";
+import { forgetDoc, loadList, saveList, tablesOnDevice } from "@/lib/localData";
 import { TableListSkeleton } from "./Skeletons";
+import { DeleteDialog } from "./DeleteDialog";
 import { SignOutDialog } from "./SignOutDialog";
 
 type Item = Pick<DocSummary, "id" | "name" | "role">;
@@ -44,6 +45,8 @@ export function DocList() {
   const [onDevice, setOnDevice] = useState<Set<string>>(new Set()); // only meaningful for the saved list
   const [notHere, setNotHere] = useState<string | null>(null);
 
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [deleting, setDeleting] = useState<Item | null>(null);
   const [members, setMembers] = useState<Record<string, MemberInfo[]>>({}); // by table id
 
   // One request per table that has no members loaded yet. Skipped for the saved (offline) list.
@@ -99,6 +102,16 @@ export function DocList() {
     }
   }
 
+  async function remove(id: string) {
+    await deleteDocument(id);
+    const left = (docs ?? []).filter((d) => d.id !== id);
+    setDocs(left);
+    if (userId) {
+      saveList(browserKV, userId, left);
+      void forgetDoc(browserKV, browserIDB, userId, id);
+    }
+  }
+
   const shown = docs?.filter((d) => d.name.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
@@ -126,7 +139,7 @@ export function DocList() {
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tables" aria-label="Search tables" />
           </label>
           <form className="newdoc" onSubmit={create}>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name a new table" maxLength={100} aria-label="New table name" />
+            <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name a new table" maxLength={100} aria-label="New table name" />
             <button className="btn primary" disabled={!name.trim() || savedAt !== null}><PlusIcon className="icon" aria-hidden />Create table</button>
           </form>
         </div>
@@ -139,9 +152,20 @@ export function DocList() {
         {error && <p className="form-error" role="alert">{error}</p>}
 
         <div className="home-table">
-          <div className="home-cols"><span>Name</span><span>Members</span><span>Your role</span></div>
+          {docs?.length !== 0 && <div className="home-cols"><span>Name</span><span>Members</span><span>Your role</span><i className="row-action" aria-hidden /></div>}
           {docs === null && !error && <TableListSkeleton />}
-          {docs?.length === 0 && <p className="home-note">No tables yet. Create your first one above.</p>}
+          {docs?.length === 0 && (
+            <div className="home-empty">
+              <TableCellsIcon className="home-empty-icon" aria-hidden />
+              <h2>No tables yet</h2>
+              <p>{savedAt === null ? "Create your first table and edit with others." : "Connect to the server to create your first table."}</p>
+              {savedAt === null && (
+                <button type="button" className="btn primary" onClick={() => nameRef.current?.focus()}>
+                  <PlusIcon className="icon" aria-hidden />Create your first table
+                </button>
+              )}
+            </div>
+          )}
           {!!docs?.length && shown?.length === 0 && <p className="home-note">No table matches “{query.trim()}”.</p>}
           <ul>
             {shown?.map((d) => (
@@ -175,10 +199,23 @@ export function DocList() {
                 {opening === d.id ? <span className="muted small">Opening…</span> : <span className="pill">{d.role}</span>}
               </Link>
             )}
+            {d.role === "owner" && savedAt === null ? (
+              <button type="button" className="row-action" aria-label={`Delete table ${d.name}`} title="Delete table" onClick={() => setDeleting(d)}>
+                <TrashIcon className="icon" aria-hidden />
+              </button>
+            ) : <span className="row-action" />}
           </li>
         ))}
           </ul>
         </div>
+      {deleting && (
+        <DeleteDialog
+          title={`Delete “${deleting.name}”?`}
+          message="The table, its versions and its history will be removed for everyone it is shared with. This cannot be undone."
+          onConfirm={() => remove(deleting.id)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
       {signingOut && userId && <SignOutDialog userId={userId} onClose={() => setSigningOut(false)} />}
       </main>
     </div>

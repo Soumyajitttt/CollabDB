@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowPathIcon } from "@heroicons/react/24/outline";
+import { ArrowPathIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { versionCache } from "@/lib/panelCache";
 import type { RestorePreview, RestoreResult, VersionInfo } from "@collab/shared";
-import { listVersions, previewRestore, restoreVersion, saveVersion } from "@/lib/api";
+import { deleteVersion, listVersions, previewRestore, restoreVersion, saveVersion } from "@/lib/api";
 import { timeAgo } from "@/lib/activityText";
+import { DeleteDialog } from "../DeleteDialog";
 import { RestoreDialog } from "./RestoreDialog";
 
 // Backups made by a restore are labelled after what was restored, which nests on every restore. Show the innermost name once.
@@ -17,13 +18,14 @@ function describe(label: string) {
   return target === label ? { title: label, detail: null } : { title: "Backup before restore", detail: `Restoring ${target}` };
 }
 
-export function VersionPanel({ docId, canWrite, othersOnline }: { docId: string; canWrite: boolean; othersOnline: number }) {
+export function VersionPanel({ docId, canWrite, canDelete, othersOnline }: { docId: string; canWrite: boolean; canDelete: boolean; othersOnline: number }) {
   const { data: session } = useSession();
   const cacheKey = `${session?.user?.id}:${docId}`;
   const [versions, setVersions] = useState<VersionInfo[] | null>(() => versionCache.get(cacheKey) ?? null);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState<VersionInfo | null>(null);
+  const [deleting, setDeleting] = useState<VersionInfo | null>(null);
   const [preview, setPreview] = useState<RestorePreview | null | "error">(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -87,10 +89,24 @@ export function VersionPanel({ docId, canWrite, othersOnline }: { docId: string;
                   <ArrowPathIcon className="icon" aria-hidden />Restore
                 </button>
               )}
+              {canDelete && (
+                <button className="row-action" disabled={busy} aria-label={`Delete version ${title}`} title="Delete version" onClick={() => setDeleting(v)}>
+                  <TrashIcon className="icon" aria-hidden />
+                </button>
+              )}
             </li>
           );
         })}
       </ul>
+
+      {deleting && (
+        <DeleteDialog
+          title="Delete this version?"
+          message={`“${deleting.label}” will be removed for everyone. The table itself does not change. This cannot be undone.`}
+          onConfirm={async () => { await deleteVersion(docId, deleting.id); setMessage("Version deleted."); refresh(); }}
+          onClose={() => setDeleting(null)}
+        />
+      )}
 
       {restoring && (
         <RestoreDialog

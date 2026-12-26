@@ -40,6 +40,20 @@ export async function listVersions(pool: Pool, docId: string): Promise<VersionIn
   return rows.map((r) => ({ id: String(r.id), label: r.label ?? "Untitled version", createdAt: r.created_at.toISOString(), createdBy: r.name, source: r.source }));
 }
 
+/**
+ * Remove one saved version. Automatic (compaction) snapshots are never touched, so the live table still loads.
+ * Returns false if the version does not exist for this document.
+ */
+export async function deleteVersion(pool: Pool, dm: DocManager, docId: string, versionId: number, userId: string): Promise<boolean> {
+  const r = await pool.query<{ label: string | null }>(
+    "DELETE FROM snapshots WHERE id = $1 AND doc_id = $2 AND NOT is_auto RETURNING label",
+    [versionId, docId],
+  );
+  if (!r.rows[0]) return false;
+  await dm.withDoc(docId, async (md) => dm.logActivity(md, userId, "version_deleted", { label: r.rows[0]!.label ?? "Untitled version" }));
+  return true;
+}
+
 async function loadVersion(pool: Pool, docId: string, versionId: number) {
   const snap = await pool.query<{ state: Buffer; label: string | null }>(
     "SELECT state, label FROM snapshots WHERE id = $1 AND doc_id = $2 AND NOT is_auto",

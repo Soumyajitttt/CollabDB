@@ -128,7 +128,7 @@ export function Workspace({ docId }: { docId?: string }) {
         <>
           <div className="workarea">
             <Grid doc={state.doc} provider={state.provider} readOnly={net?.role === "viewer"} onScrollFrame={() => scrollHook.current()} />
-            {panel && docId && <HistoryPanel view={panel} docId={docId} canWrite={net?.role === "owner" || net?.role === "editor"} othersOnline={others.length} />}
+            {panel && docId && <HistoryPanel view={panel} docId={docId} canWrite={net?.role === "owner" || net?.role === "editor"} canDelete={net?.role === "owner"} othersOnline={others.length} />}
           </div>
           {showBench && <BenchPanel doc={state.doc} registerScroll={(fn) => (scrollHook.current = fn)} />}
         </>

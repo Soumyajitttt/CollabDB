@@ -72,6 +72,14 @@ function colName(doc: Y.Doc, colId: string): string | undefined {
   return typeof n === "string" ? n : undefined;
 }
 
+/**
+ * A field of a row or column that was just removed from the doc (Undo of "add"). `get()` answers undefined for
+ * removed maps, but the content is still there until the transaction has been cleaned up.
+ */
+function removed(map: unknown, key: string): unknown {
+  return (map as { _map?: Map<string, any> } | undefined)?._map?.get(key)?.content.getContent()[0];
+}
+
 /** Turn Yjs change events into human-level activity events. Runs while the transaction is being finished. */
 export function describeEvents(doc: Y.Doc, events: Y.YEvent<any>[]): ActivityEvent[] {
   const rows = doc.getMap("rows");
@@ -86,6 +94,8 @@ export function describeEvents(doc: Y.Doc, events: Y.YEvent<any>[]): ActivityEve
       if (e.target === rows) {
         (e as Y.YMapEvent<unknown>).changes.keys.forEach((ch, key) => {
           if (ch.action === "add") out.push({ kind: "row_add", payload: { rowId: key } });
+          // Only Undo takes a row out of the map (deleting one just flags it).
+          else if (ch.action === "delete" && removed(ch.oldValue, "_deleted") !== true) out.push({ kind: "row_delete", payload: { rowId: key } });
         });
       } else if (path.length === 1 && e.target instanceof Y.Map) {
         const rowId = String(path[0]);
@@ -130,6 +140,10 @@ export function describeEvents(doc: Y.Doc, events: Y.YEvent<any>[]): ActivityEve
       if (e.target === cols) {
         (e as Y.YMapEvent<unknown>).changes.keys.forEach((ch, key) => {
           if (ch.action === "add") out.push({ kind: "column_add", payload: { colId: key, colName: colName(doc, key) } });
+          else if (ch.action === "delete" && removed(ch.oldValue, "_deleted") !== true) {
+            const name = removed(ch.oldValue, "name");
+            out.push({ kind: "column_delete", payload: { colId: key, ...(typeof name === "string" ? { colName: name } : {}) } });
+          }
         });
       } else if (path.length === 1 && e.target instanceof Y.Map) {
         const colId = String(path[0]);

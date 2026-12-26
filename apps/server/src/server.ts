@@ -53,6 +53,7 @@ export async function startServer(config: Config, log: (m: string) => void = () 
     onMembershipChanged: sockets.refreshMembership,
     docManager,
     broadcastUpdate: sockets.broadcastUpdate,
+    onDocumentDeleted: sockets.dropDocument,
   }));
   app.use(errorHandler);
 

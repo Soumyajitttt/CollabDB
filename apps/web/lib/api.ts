@@ -31,6 +31,8 @@ export const listDocs = () => serverFetch<{ docs: DocSummary[] }>("/docs").then(
 export const createDocument = (name: string) =>
   serverFetch<{ doc: DocSummary }>("/docs", { method: "POST", body: JSON.stringify({ name }) }).then((r) => r.doc);
 
+export const deleteDocument = (docId: string) => serverFetch<{ ok: true }>(`/docs/${docId}`, { method: "DELETE" });
+
 export const listMembers = (docId: string) =>
   serverFetch<{ members: MemberInfo[] }>(`/docs/${docId}/members`).then((r) => r.members);
 export const addMember = (docId: string, email: string, role: "editor" | "viewer") =>
@@ -47,6 +49,8 @@ export const previewRestore = (docId: string, versionId: string) =>
   serverFetch<{ preview: RestorePreview }>(`/docs/${docId}/versions/${versionId}/preview`).then((r) => r.preview);
 export const restoreVersion = (docId: string, versionId: string, saveCurrent = true) =>
   serverFetch<RestoreResult>(`/docs/${docId}/versions/${versionId}/restore`, { method: "POST", body: JSON.stringify({ saveCurrent }) });
+export const deleteVersion = (docId: string, versionId: string) =>
+  serverFetch<{ ok: true }>(`/docs/${docId}/versions/${versionId}`, { method: "DELETE" });
 export const listActivity = (docId: string, limit = 50) =>
   serverFetch<{ items: ActivityItem[] }>(`/docs/${docId}/activity?limit=${limit}`).then((r) => r.items);
 

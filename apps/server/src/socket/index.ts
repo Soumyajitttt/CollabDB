@@ -25,6 +25,8 @@ export interface SocketLayer {
   refreshMembership: (docId: string, userId: string) => Promise<void>;
   /** Send a server-made update (restore) to everyone who has the document open. */
   broadcastUpdate: (docId: string, update: Uint8Array) => void;
+  /** The table was deleted: disconnect everyone from it and drop the in-memory copy. */
+  dropDocument: (docId: string) => Promise<void>;
 }
 
 /** Each proxy appends the address it saw, so the visitor is `hops` entries from the end (earlier ones can be faked). */
@@ -209,7 +211,16 @@ export function attachSocket(io: Server, { pool, config, docManager }: Deps): So
     io.in(docId).emit(EV.SYNC_UPDATE, { docId, update });
   };
 
-  return { refreshMembership, broadcastUpdate };
+  async function dropDocument(docId: string) {
+    for (const socket of await io.in(docId).fetchSockets()) {
+      (socket.data as SocketData).roles.delete(docId);
+      socket.emit(EV.DOC_ERROR, { code: "FORBIDDEN", message: "table deleted" } satisfies DocErrorPayload);
+      socket.leave(docId);
+    }
+    await docManager.discard(docId);
+  }
+
+  return { refreshMembership, broadcastUpdate, dropDocument };
 }
 
 export type { Socket };

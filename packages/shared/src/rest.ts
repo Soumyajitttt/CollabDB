@@ -44,7 +44,7 @@ export const ACTIVITY_KINDS = [
   "cell_overwrite",
   "cell_edit", "row_add", "row_delete", "row_restore", "row_move",
   "column_add", "column_rename", "column_type", "column_delete", "column_restore",
-  "version_saved", "version_restored",
+  "version_saved", "version_restored", "version_deleted",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
