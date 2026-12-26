@@ -1,7 +1,45 @@
 import * as Y from "yjs";
 import type { ActivityKind, ActivityPayload } from "@collab/shared";
 
-export interface ActivityEvent { kind: ActivityKind; payload: ActivityPayload }
+export interface ActivityEvent {
+  kind: ActivityKind;
+  payload: ActivityPayload;
+  /** cell_edit: the FULL values (payload holds shortened ones), to notice an edit that was taken back. */
+  raw?: { from: string; to: string };
+  /** Two people wrote this cell without seeing each other: which side the change being applied won. */
+  clash?: "won" | "lost";
+}
+
+const full = (v: unknown) => JSON.stringify(v instanceof Y.Text ? v.toString() : (v ?? null));
+
+/**
+ * Did the update being applied write this cell without its author having seen the value that was there?
+ * Yjs records in `origin` which value a writer replaced, so this does not depend on sync order or clocks.
+ * Must run inside the observer: the losing value is garbage collected right after.
+ */
+function findClash(row: Y.Map<unknown>, key: string, tx: Y.Transaction) {
+  const current = (row as any)._map.get(key);
+  if (!current || current.deleted) return null;
+  const isNew = (i: any) => i.id.clock >= (tx.beforeState.get(i.id.client) ?? 0);
+  const value = (i: any): unknown => i.content.getContent()[i.length - 1];
+  const saw = (writer: any, other: any) => writer.origin !== null && Y.compareIDs(writer.origin, other.lastId);
+  let winner: unknown, loser: unknown, incoming: "won" | "lost";
+  if (isNew(current)) {
+    let first = current;
+    while (first.left && isNew(first.left)) first = first.left;
+    const old = first.left;
+    // `old` counts only if it was still the live value until this very change.
+    if (!old || !Y.isDeleted(tx.deleteSet, old.id) || saw(first, old)) return null;
+    [winner, loser, incoming] = [value(current), value(old), "won"];
+  } else {
+    const lost = current.left;
+    if (!lost || !isNew(lost) || saw(current, lost)) return null;
+    [winner, loser, incoming] = [value(current), value(lost), "lost"];
+  }
+  const scalar = (v: unknown) => v === null || ["string", "number", "boolean"].includes(typeof v);
+  if (!scalar(winner) || !scalar(loser) || winner === loser) return null; // long text merges instead
+  return { winner, loser, incoming };
+}
 
 type Scalar = string | number | boolean | null;
 
@@ -67,9 +105,20 @@ export function describeEvents(doc: Y.Doc, events: Y.YEvent<any>[]): ActivityEve
                 to: ch.action === "delete" ? null : shortValue(now),
                 ...(now instanceof Y.Text ? { text: true } : {}),
               },
+              ...(ch.action === "update" ? { raw: { from: full(ch.oldValue), to: full(now) } } : {}),
             });
           }
         });
+        for (const key of (e as Y.YMapEvent<unknown>).keysChanged) {
+          if (key === null || key.startsWith("_")) continue;
+          const c = findClash(row, key, e.transaction);
+          if (!c) continue;
+          out.push({
+            kind: "cell_overwrite",
+            clash: c.incoming,
+            payload: { rowId, colId: key, colName: colName(doc, key), rowLabel: rowLabel(doc, rowId), from: shortValue(c.loser), to: shortValue(c.winner) },
+          });
+        }
       } else if (path.length === 2 && e.target instanceof Y.Text) {
         const [rowId, colId] = [String(path[0]), String(path[1])];
         out.push({

@@ -27,7 +27,7 @@ interface Batch {
 }
 
 /** One active document: the live Y.Doc plus everything needed to persist it. */
-interface OpenActivity { id: string | null; at: number; payload: ActivityPayload }
+interface OpenActivity { id: string | null; at: number; payload: ActivityPayload; from?: string }
 
 /**
  * One update that changes more than this many things of the same kind (10,000 rows from a bulk insert, a big
@@ -57,6 +57,8 @@ export class ManagedDoc {
   /** Who caused the change being applied right now (set only while applying), so activity can be attributed. */
   actor: string | null = null;
   activityOpen = new Map<string, OpenActivity>();
+  /** Who wrote each cell's current value, to name both sides of an overwrite. Lost on eviction. */
+  cellAuthor = new Map<string, string>();
   activityChain: Promise<void> = Promise.resolve();
   stopActivity: (() => void) | null = null;
   /** Rows in `updates` since the last snapshot. */
@@ -240,19 +242,36 @@ export class DocManager {
     const window = this.opts.activityWindowMs ?? 5000;
     const now = Date.now();
     for (const [k, o] of md.activityOpen) if (now - o.at >= window) md.activityOpen.delete(k);
-    for (const ev of collapseBulk(events)) {
+    for (const ev of events) if (ev.clash) this.noteOverwrite(md, userId, ev);
+    const edits = events.filter((ev) => !ev.clash);
+    for (const ev of edits) {
+      if (ev.kind !== "cell_edit") continue;
+      const cell = `|${ev.payload.rowId}|${ev.payload.colId}`;
+      md.cellAuthor.set(cell, userId);
+      // Someone else wrote here: earlier entries are closed, nobody's next edit may fold into them.
+      for (const k of md.activityOpen.keys()) if (k.endsWith(cell) && k !== userId + cell) md.activityOpen.delete(k);
+    }
+    for (const ev of collapseBulk(edits)) {
       // Typing must not create one entry per keystroke: merge edits to the same cell inside the window.
       const key = ev.kind === "cell_edit" && ev.payload.rowId !== undefined ? `${userId}|${ev.payload.rowId}|${ev.payload.colId}` : null;
       const open = key ? md.activityOpen.get(key) : undefined;
       if (open) {
         open.payload.to = ev.payload.to;
         open.at = now;
+        if (ev.raw && open.from === ev.raw.to) {
+          // Changed and changed back: nothing happened, so no entry (not "from h to h").
+          md.activityOpen.delete(key!);
+          this.queueActivity(md, async () => {
+            if (open.id !== null) await this.pool.query("DELETE FROM activity WHERE id = $1", [open.id]);
+          });
+          continue;
+        }
         this.queueActivity(md, async () => {
           if (open.id !== null) await this.pool.query("UPDATE activity SET payload = $2, created_at = now() WHERE id = $1", [open.id, open.payload]);
         });
         continue;
       }
-      const entry: OpenActivity = { id: null, at: now, payload: ev.payload };
+      const entry: OpenActivity = { id: null, at: now, payload: ev.payload, from: ev.raw?.from };
       if (key) md.activityOpen.set(key, entry);
       this.queueActivity(md, async () => {
         const r = await this.pool.query<{ id: string }>(
@@ -262,6 +281,21 @@ export class DocManager {
         entry.id = r.rows[0]!.id;
       });
     }
+  }
+
+  /** "X's value was kept over Y's", attributed to whoever wrote the kept one. */
+  private noteOverwrite(md: ManagedDoc, userId: string, ev: ActivityEvent) {
+    const cell = `|${ev.payload.rowId}|${ev.payload.colId}`;
+    const before = md.cellAuthor.get(cell);
+    const winner = ev.clash === "won" ? userId : (before ?? null);
+    const loser = ev.clash === "won" ? before : userId;
+    if (winner === loser) return; // the same person on two devices
+    md.activityOpen.delete(userId + cell);
+    this.queueActivity(md, async () => {
+      const r = loser ? await this.pool.query<{ name: string }>("SELECT name FROM users WHERE id = $1", [loser]) : null;
+      await this.pool.query("INSERT INTO activity (doc_id, user_id, kind, payload) VALUES ($1, $2, $3, $4)",
+        [md.id, winner, "cell_overwrite", { ...ev.payload, otherId: loser, otherName: r?.rows[0]?.name }]);
+    });
   }
 
   /** A single summary entry (version saved / restored). Never merged. */

@@ -1,0 +1,16 @@
+# Render blueprint for the sync server. Set the three "sync: false" values in the dashboard.
+services:
+  - type: web
+    name: collabdb-server
+    runtime: node
+    plan: free
+    # tsx and patch-package are dev dependencies, and both are needed to run.
+    buildCommand: npm ci --include=dev
+    startCommand: npm run start -w apps/server
+    healthCheckPath: /health
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: TRUST_PROXY, value: "1" }
+      - { key: DATABASE_URL, sync: false }
+      - { key: JWT_SECRET, sync: false }
+      - { key: WEB_ORIGIN, sync: false }

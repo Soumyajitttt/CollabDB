@@ -27,6 +27,7 @@ export async function startServer(config: Config, log: (m: string) => void = () 
 
   const app = express();
   app.disable("x-powered-by");
+  if (config.TRUST_PROXY) app.set("trust proxy", config.TRUST_PROXY);
   app.use(cors({ origin: config.WEB_ORIGIN }));
   app.use(express.json({ limit: "100kb" }));
   app.get("/health", async (_req, res) => {

@@ -80,10 +80,10 @@ export function Workspace({ docId }: { docId?: string }) {
   const tone = !net ? "" : net.status === "synced" && net.pending === 0 ? "ok" : net.status === "offline" ? "off" : "warn";
 
   return (
-    <main className="shell">
+    <main className="shell work">
       <header className="top">
         {docId && <Link href="/" className="back">← Tables</Link>}
-        <h1>CollabDB</h1>
+        <h1 className="brand">CollabDB</h1>
         <span className={`pill ${tone}`} role="status">{label}</span>
         {net?.role && <span className="pill">{net.role}</span>}
         <PresenceBar me={net?.me ?? null} others={others} />

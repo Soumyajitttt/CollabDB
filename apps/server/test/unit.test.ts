@@ -1,3 +1,4 @@
+import { clientIp } from "../src/socket";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config";
 import { RateLimiter } from "../src/rateLimiter";
@@ -34,4 +35,10 @@ describe("RateLimiter", () => {
     expect(rl.consume("b")).toBe(true);
     expect(rl.consume("a")).toBe(false);
   });
+});
+
+describe("clientIp behind a proxy", () => {
+  const h = { address: "10.0.0.1", headers: { "x-forwarded-for": "6.6.6.6, 1.2.3.4" } };
+  it("ignores the header unless a proxy is configured", () => expect(clientIp(h, 0)).toBe("10.0.0.1"));
+  it("takes what the trusted proxy appended, not what the visitor claimed", () => expect(clientIp(h, 1)).toBe("1.2.3.4"));
 });

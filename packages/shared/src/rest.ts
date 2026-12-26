@@ -41,6 +41,7 @@ export interface RestorePreview { changed: boolean; total: number; cells: number
 export interface RestoreResult { ok: true; changed: boolean; savedCopy: { id: string; label: string } | null }
 
 export const ACTIVITY_KINDS = [
+  "cell_overwrite",
   "cell_edit", "row_add", "row_delete", "row_restore", "row_move",
   "column_add", "column_rename", "column_type", "column_delete", "column_restore",
   "version_saved", "version_restored",
@@ -59,5 +60,8 @@ export interface ActivityPayload {
   label?: string; // version label
   /** More than this one thing changed in one go (a bulk insert, a paste): the entry stands for `count` of them. */
   count?: number;
+  /** cell_overwrite only: whose value lost. `from` is that value, `to` the one that was kept. */
+  otherId?: string;
+  otherName?: string;
 }
 export interface ActivityItem { id: string; kind: ActivityKind; payload: ActivityPayload; createdAt: string; userId: string | null; userName: string | null }

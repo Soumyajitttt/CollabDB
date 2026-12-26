@@ -12,7 +12,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "bench:compaction": "tsx scripts/bench-compaction.ts",
     "bench:reconnect": "tsx scripts/bench-reconnect.ts",
-    "tidy:activity": "tsx scripts/tidy-activity.ts"
+    "tidy:activity": "tsx scripts/tidy-activity.ts",
+    "seed:demo": "tsx scripts/seed-demo.ts"
   },
   "dependencies": {
     "@collab/shared": "*",

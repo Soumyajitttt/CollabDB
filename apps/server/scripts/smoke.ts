@@ -51,7 +51,7 @@ async function signIn(email: string, password: string) {
 
   must((await fetch(`${WEB}/api/token`)).status === 401, "/api/token refuses a request without a session");
   const gated = await fetch(`${WEB}/`, { redirect: "manual" });
-  must(gated.status >= 300 && gated.status < 400 && (gated.headers.get("location") ?? "").includes("/login"), "middleware redirects / to /login when signed out");
+  must(gated.status === 200 && (await gated.text()).includes("even without internet"), "signed out, / shows the landing page");
 
   // wrong password is refused by NextAuth
   const jar0 = new Jar();

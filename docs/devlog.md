@@ -148,3 +148,8 @@ Tests: server 103, web 61, shared 6 = 170.
 - CI: the small fuzz runs inside `npm test`; the 1000+ profile runs nightly or by hand.
 - Playwright offline test (`e2e/offline.spec.ts`): two users go offline, edit, reconnect, reload. A second test covers the offline table list. Run: `npx playwright install chromium`, then `npm run test:e2e`.
 - Known: the server IP limiter (60 burst, 5/s) is shared by everyone behind one IP. An update over the size cap is still not recoverable by retrying.
+
+## Week 6: polish
+- Landing page is the home page when signed out; app screens restyled to match it.
+- History: notes when a concurrent edit replaced someone's value; edit-then-undo leaves no entry.
+- TRUST_PROXY for rate limits behind a proxy; demo seed script; deploy config and docs.

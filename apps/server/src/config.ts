@@ -5,6 +5,8 @@ const Env = z.object({
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   PORT: z.coerce.number().int().min(0).max(65535).default(4000),
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
+  /** Reverse proxies in front of the server (1 on Render), so rate limits see the visitor's IP, not the proxy's. */
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
   BCRYPT_COST: z.coerce.number().int().min(4).max(14).default(10),
   /** Updates arriving within this window are merged into ONE row in `updates`. */
   FLUSH_MS: z.coerce.number().int().min(0).default(20),

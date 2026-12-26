@@ -20,6 +20,8 @@ export function describeActivity(item: Pick<ActivityItem, "kind" | "payload">): 
     }
   }
   switch (item.kind) {
+    case "cell_overwrite":
+      return `kept ${fmt(p.to)} in ${named(p.colName) || "a cell"}${where}: it replaced ${p.otherName ? `${p.otherName}’s` : "someone’s"} ${fmt(p.from)}, typed at the same time`;
     case "cell_edit":
       if (p.text) return `edited ${named(p.colName) || "a text cell"}${where}`;
       return `changed ${named(p.colName) || "a cell"}${where} from ${fmt(p.from)} to ${fmt(p.to)}`;

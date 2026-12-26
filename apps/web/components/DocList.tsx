@@ -67,7 +67,7 @@ export function DocList() {
   return (
     <main className="shell narrow">
       <header className="top">
-        <h1>CollabDB</h1>
+        <h1 className="brand">CollabDB</h1>
         <span className="status">{session?.user?.name ?? ""}</span>
         <button className="btn ghost" onClick={() => setSigningOut(true)} disabled={!userId}>Sign out</button>
       </header>
@@ -116,7 +116,7 @@ export function DocList() {
           </li>
         ))}
       </ul>
-      <p className="muted small"><Link href="/local">Local-only table (Week 1, no sync)</Link></p>
+      <p className="muted small"><Link href="/local">Try a table that stays in this browser (no sync)</Link></p>
 
       {signingOut && userId && <SignOutDialog userId={userId} onClose={() => setSigningOut(false)} />}
     </main>

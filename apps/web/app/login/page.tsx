@@ -37,7 +37,7 @@ function LoginForm() {
   return (
     <main className="auth">
       <form className="auth-card" onSubmit={submit}>
-        <h1>CollabDB</h1>
+        <h1 className="brand">CollabDB</h1>
         <p className="muted">{mode === "signin" ? "Sign in to your tables." : "Create an account."}</p>
         {mode === "register" && (
           <label>Name<input name="name" required maxLength={100} autoComplete="name" /></label>

@@ -27,6 +27,12 @@ export interface SocketLayer {
   broadcastUpdate: (docId: string, update: Uint8Array) => void;
 }
 
+/** Each proxy appends the address it saw, so the visitor is `hops` entries from the end (earlier ones can be faked). */
+export function clientIp(h: { address: string; headers?: Record<string, string | string[] | undefined> }, hops: number): string {
+  const list = String(h.headers?.["x-forwarded-for"] ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  return (hops > 0 && list[list.length - hops]) || h.address;
+}
+
 export function attachSocket(io: Server, { pool, config, docManager }: Deps): SocketLayer {
   // Per-IP limit on connection attempts (cheap protection against token-guessing / reconnect storms).
   const ipLimiter = new RateLimiter(60, 5);
@@ -52,7 +58,7 @@ export function attachSocket(io: Server, { pool, config, docManager }: Deps): So
   };
 
   io.use(async (socket, next) => {
-    if (!ipLimiter.consume(socket.handshake.address)) return next(new Error("rate_limited"));
+    if (!ipLimiter.consume(clientIp(socket.handshake, config.TRUST_PROXY))) return next(new Error("rate_limited"));
     const token = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
     if (typeof token !== "string" || token === "") return next(new Error("unauthorized"));
     try {
