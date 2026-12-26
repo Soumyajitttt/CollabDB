@@ -29,7 +29,7 @@ async function fuzz(name: string, clients: number, faults: Faults, numRuns: numb
 }
 
 describe("layer 2: protocol over a simulated network", () => {
-  for (const [clients, count, max] of [[5, runs(40, 800), 120], [20, runs(4, 100), 150], [50, runs(1, 20), 200]] as const) {
+  for (const [clients, count, max] of [[5, runs(40, 800), 120], [20, runs(4, 100), 150], [50, runs(1, Number(process.env.FUZZ_RUNS50 ?? 20)), 200]] as const) {
     it(`in-order delivery, disconnects, restarts, outages: ${clients} clients`, async () => {
       const t = await fuzz("fifo", clients, FIFO(150), count, max, false);
       expect(t.stamps).toBeGreaterThan(0);

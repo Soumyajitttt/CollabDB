@@ -7,7 +7,7 @@
  */
 import type { Socket } from "socket.io-client";
 
-export interface Faults { maxDelayMs: number; drop: number; duplicate: number; reorder: boolean }
+export interface Faults { maxDelayMs: number; drop: number; duplicate: number; reorder: boolean; retransmit?: number }
 export const FIFO = (maxDelayMs = 100): Faults => ({ maxDelayMs, drop: 0, duplicate: 0, reorder: false });
 export const HOSTILE = (drop: number): Faults => ({ maxDelayMs: 500, drop, duplicate: 0.1, reorder: true });
 
@@ -46,6 +46,8 @@ export class SimNetwork {
     if (copies === 2) this.stats.duplicated++;
     for (let i = 0; i < copies; i++) {
       let at = Date.now() + this.delay();
+      // TCP under packet loss: nothing disappears, a lost segment arrives after a timeout that doubles each time.
+      for (let rto = 200; this.rng() < (this.faults.retransmit ?? 0); rto = Math.min(rto * 2, 3200)) at += rto;
       if (!this.faults.reorder) at = conn.last[dir] = Math.max(at, conn.last[dir]);
       setTimeout(() => { if (conn.open) deliver(); }, at - Date.now());
     }

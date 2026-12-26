@@ -6,6 +6,7 @@
     "start": "tsx src/main.ts",
     "migrate": "tsx src/db/migrate-cli.ts",
     "bench:latency": "tsx scripts/bench-latency.ts",
+    "bench:throughput": "tsx scripts/bench-throughput.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "smoke": "tsx scripts/smoke.ts",

@@ -28,6 +28,7 @@ export interface Options {
    * end by reconnecting everyone. FIFO runs must converge WITHOUT that help.
    */
   reconnectAtEnd?: boolean;
+  measureConverge?: boolean;
 }
 
 export async function runWorld(steps: Step[], opts: Options) {
@@ -113,6 +114,17 @@ export async function runWorld(steps: Step[], opts: Options) {
         default: applyEdit(p.doc, p.undo, s, stamps, i);
       }
       await tick(s.wait);
+    }
+
+    if (opts.measureConverge) {
+      // Time from the last edit until every replica has everything, with the network still lossy.
+      const from = Date.now();
+      const sv0 = () => peers.map((p) => Buffer.from(Y.encodeStateVector(p.doc)).toString("base64"));
+      while (!(settled() && new Set(sv0()).size === 1)) {
+        if (Date.now() - from > 600_000) throw new Error("did not converge");
+        await tick(10);
+      }
+      return { ...net.stats, compactions: db.compactions, stamps: stamps.size, convergeMs: Date.now() - from };
     }
 
     // Heal: faults stop, everyone comes back, then wait for quiet.

@@ -35,4 +35,34 @@ Run: `npm test` (small profile), `npm run fuzz:big -w packages/fuzz` (1000+). Re
 | Heap per loaded 1k-row doc | about 3 MB |
 | Applying single-cell updates in memory (not server throughput) | about 100,000 per second |
 
-Not measured: grid render time and scroll FPS (needs a browser; use the benchmark panel on `/local`), server throughput under load.
+## Load, loss and rendering (26 Dec 2026)
+Same sandbox (1 CPU). Server, database and all clients share that CPU.
+
+| Clients on one table | Join all | Edits/s (offered: 2 per client) | p50 / p95 / p99 delivery |
+|---|---|---|---|
+| 10 | 0.16 s | 17 | 13 / 21 / 50 ms |
+| 50 | 0.29 s | 92 | 42 / 99 / 199 ms |
+| 100 | 8.3 s (IP limiter: 60 burst, 5/s) | 179 | 179 / 316 / 397 ms |
+
+This is the rate that was offered and fully delivered, not the server's maximum.
+
+![latency](img/latency.svg)
+
+| Packet loss | Median / p95 time to converge after the last edit |
+|---|---|
+| 0% | 150 / 180 ms |
+| 5% | 350 / 650 ms |
+| 20% | 1.97 / 5.86 s |
+| 40% | 14.0 / 28.3 s |
+
+Simulated, virtual time: 5 clients, 100 edits, 30 seeds, up to 100 ms delay; a lost message is retransmitted after 200 ms, doubling up to 3.2 s (a model of TCP, not a real network).
+
+![converge](img/converge.svg)
+
+![growth](img/growth.svg)
+
+Grid with 10,003 rows (headless Chromium, 1280x800, software rendering, production build): generate 267 ms, render 128 ms, edit to paint 33 ms (median), scripted 5 s scroll 60 fps with a worst frame of 33 ms.
+
+Not measured: maximum server throughput; FPS on real hardware.
+
+50-client fuzz, later run: data model 1,000 runs passed. Protocol layer: one extra batch of 25 runs passed; other batches hit the sandbox time limit without finishing, so they are not counted. Full 1,000: `FUZZ_RUNS50=1000` with `npm run fuzz:big -w packages/fuzz -- test/protocol -t "50 clients"` (hours; raise `testTimeout` in `vitest.config.ts`).
