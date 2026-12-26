@@ -8,7 +8,7 @@ async function person(browser: Browser, name: string) {
   await page.getByRole("button", { name: "New here? Create an account" }).click();
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("test-password-123");
+  await page.getByLabel("Password", { exact: true }).fill("test-password-123");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   return { context, page, email };

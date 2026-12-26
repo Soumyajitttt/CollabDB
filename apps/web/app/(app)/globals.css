@@ -289,7 +289,6 @@ button.doccard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 
 /* table list page: same flat, square look */
 .home { min-height: 100%; }
-.home *, .home *::before { border-radius: 0 !important; }
 .home-nav { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--side); }
 .home-nav .brand { font-weight: 600; font-size: 16px; margin-right: auto; }
 .home-main { max-width: 1040px; margin: 0 auto; padding: 28px 20px; display: flex; flex-direction: column; gap: 16px; }
@@ -347,3 +346,100 @@ button.doccard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .skel-row > * { margin-left: 10px; }
 .skel-row.head { background: var(--surface-2); }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
+/* ---- login / sign up: split screen, neutral greys, lit top edges ---- */
+.auth { --bg: #0e0e0e; --surface: #171717; --surface-2: #222222; --ink: #ededed; --muted: #999999; --line: #262626;
+  --shine: inset 0 1px 0 rgb(255 255 255 / .14);
+  min-height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: var(--bg); color: var(--ink); }
+.auth-side { display: flex; flex-direction: column; padding: 24px clamp(16px, 4vw, 64px) 32px; }
+.auth .brand { align-self: flex-start; font-size: 20px; font-weight: 600; }
+.auth .brand::before { background: url(/mark.svg) center / contain no-repeat; border: 0; }
+.auth-center { margin: auto; width: 100%; max-width: 520px; padding-top: 32px; text-align: center; }
+.auth h1 { margin: 0; font: 700 clamp(28px, 3.3vw, 44px)/1.05 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.035em; }
+.auth-sub { margin: 12px 0 28px; font-size: 15px; }
+
+.auth .auth-card { position: relative; max-width: 440px; margin: 0 auto; gap: 14px; padding: 30px; border: 1px solid var(--line); border-radius: 28px; background: var(--surface); text-align: left;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 24px 48px -24px #000; }
+/* brighter streak in the middle of the top edge */
+.auth .auth-card::before { content: ""; position: absolute; top: -1px; left: 18%; right: 18%; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .7), transparent); }
+.auth .auth-card input { width: 100%; border-radius: 12px; padding: 12px 16px; font-size: 14px; color: var(--ink); background: var(--surface-2); box-shadow: var(--shine); }
+.auth .auth-card input:focus { box-shadow: var(--shine), 0 0 0 3px rgb(249 115 22 / .3); border-color: #f9731c; }
+.auth .auth-name { height: 0; margin-bottom: -14px; overflow: hidden; visibility: hidden; opacity: 0; }
+.auth-password { position: relative; }
+.auth .auth-password input { padding-right: 46px; }
+.auth-password input::-ms-reveal { display: none; } /* Edge adds its own eye */
+.auth-eye { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.auth-eye:hover { color: var(--ink); }
+.auth-eye svg { width: 18px; height: 18px; }
+.auth-or { align-self: center; color: var(--muted); font-size: 12px; }
+
+.auth .btn { position: relative; overflow: hidden; border-radius: 12px; padding-block: 12px; font-weight: 600; transition: transform .15s, filter .15s, background-color .15s; }
+.auth .btn.primary, .auth .btn.primary:hover:not(:disabled) { color: #fff; border-color: #f9731c; background: linear-gradient(#ff8a2a, #f9650c);
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / .45); }
+.auth .btn.primary:hover:not(:disabled) { transform: translateY(-1px); }
+.auth .btn.ghost, .auth .btn.ghost:hover:not(:disabled) { color: var(--ink); background: #2a2a2a; border-color: #2a2a2a; box-shadow: var(--shine); }
+.auth .btn.ghost:hover:not(:disabled) { background: #333333; }
+
+.auth-show { position: relative; align-self: center; justify-self: center; width: min(100% - 48px, 600px); height: min(calc(100vh - 96px), 760px); min-height: 480px;
+  overflow: hidden; border-radius: 20px; background: var(--surface); }
+.auth-show img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .8s ease; }
+.auth-show img.on { opacity: 1; }
+.auth-dots { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px 10px; border-radius: 999px; background: rgb(0 0 0 / .55); }
+.auth-dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 999px; background: rgb(255 255 255 / .45); cursor: pointer; transition: width .2s; }
+.auth-dots button[aria-current="true"] { width: 22px; background: #fff; }
+
+@media (max-width: 900px) { .auth { grid-template-columns: minmax(0, 1fr); } .auth-show { display: none; } }
+@media (prefers-reduced-motion: reduce) { .auth .btn.primary:hover:not(:disabled) { transform: none; } }
+
+/* ---- home (table list) in the login page's greys; rounded, lit controls ---- */
+body:has(.home) { background: #0e0e0e; }
+.home { --bg: #0e0e0e; --side: #141414; --surface: #171717; --surface-2: #222222; --ink: #ededed; --muted: #999999; --line: #262626;
+  --accent: #f9731c; --accent-soft: #2a2a2a; --shine: inset 0 1px 0 rgb(255 255 255 / .12); background: var(--bg); color: var(--ink); }
+
+/* headline, buttons and inputs */
+.home-main h1 { font: 700 30px/1.1 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.03em; }
+
+.home .btn { border-radius: 12px; font-weight: 600; }
+.home .btn:not(.primary):not(.danger) { background: #2a2a2a; border-color: #2a2a2a; box-shadow: var(--shine); }
+.home .btn:not(.primary):not(.danger):hover:not(:disabled) { background: #333333; }
+.home .btn.primary, .home .btn.primary:hover:not(:disabled) { color: #fff; border-color: #f9731c; background: linear-gradient(#ff8a2a, #f9650c); box-shadow: inset 0 2px 0 rgb(255 255 255 / .45); }
+/* a disabled button is plain grey, not a muddy orange */
+.home .btn.primary:disabled { opacity: 1; color: var(--muted); border-color: #222222; background: #222222; box-shadow: var(--shine); }
+
+.home-field, .home .newdoc input { border-radius: 12px; background: var(--surface); box-shadow: var(--shine); }
+.home .newdoc input { padding: 10px 14px; }
+.home-field { padding: 0 14px; }
+.home-field input { padding: 10px 0; }
+.home .newdoc input:focus, .home-field:focus-within { border-color: var(--accent); }
+
+.home .home-side { border-radius: 0; box-shadow: none; }
+
+/* sidebar item: plain, no box or marker */
+.home .home-link { position: relative; border-radius: 0; background: transparent; padding: 8px 12px; }
+.home .home-link:hover { color: var(--ink); background: transparent; }
+.home .home-link[aria-current="page"] { font-weight: 600; }
+
+/* open list: no outer box, hairline dividers */
+.home .home-table { border: 0; border-radius: 0; background: transparent; }
+.home-cols { background: transparent; border-bottom: 1px solid var(--line); padding-inline: 12px; font-weight: 500; }
+.home .doccard { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding: 16px 12px; }
+.home .doccard:hover { background: transparent; }
+/* list text in white instead of grey */
+.home .home-cols, .home .home-cols *, .home .doccard .pill, .home .doccard .muted { color: var(--ink); }
+.home .doccard svg { display: none; }
+.home .doccard::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #555555; transition: background-color .2s, box-shadow .2s; }
+.home .doccard:hover::before, .home .doccard:focus-visible::before { background: #ff8a2a; box-shadow: 0 0 0 3px rgb(249 115 22 / .2), 0 0 10px 3px rgb(249 115 22 / .75); }
+/* role as plain text instead of a boxed tag */
+.home .doccard .pill { border: 0; background: transparent; padding-inline: 0; }
+.home .skel-item { border-top: 0; }
+.home-note { border-top: 0; }
+.home .skel, .home .banner { border-radius: 8px; }
+
+.home .dialog input { accent-color: var(--accent); }
+.home .dialog { border-radius: 24px; box-shadow: var(--shine), 0 24px 48px -12px #000; }
+
+/* row text turns orange with the dot */
+.home .doccard .doccard-name, .home .doccard .pill, .home .doccard .muted { transition: color .2s; }
+.home .doccard:hover .doccard-name, .home .doccard:hover .pill, .home .doccard:hover .muted,
+.home .doccard:focus-visible .doccard-name, .home .doccard:focus-visible .pill, .home .doccard:focus-visible .muted { color: #ff8a2a; }
