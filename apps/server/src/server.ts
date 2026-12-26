@@ -4,7 +4,7 @@ import cors from "cors";
 import express from "express";
 import { Server } from "socket.io";
 import { MAX_BUFFER_BYTES } from "@collab/shared";
-import { authRouter, docsRouter, errorHandler } from "./auth/routes";
+import { authRouter, docsRouter, errorHandler, invitationsRouter } from "./auth/routes";
 import type { Config } from "./config";
 import { createPool } from "./db/pool";
 import { runMigrations } from "./db/migrate";
@@ -55,6 +55,7 @@ export async function startServer(config: Config, log: (m: string) => void = () 
     broadcastUpdate: sockets.broadcastUpdate,
     onDocumentDeleted: sockets.dropDocument,
   }));
+  app.use("/invitations", invitationsRouter(pool, config, sockets.refreshMembership));
   app.use(errorHandler);
 
   await new Promise<void>((resolve) => http.listen(config.PORT, resolve));

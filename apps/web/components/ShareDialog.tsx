@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { colorForUser, initials, type MemberInfo } from "@collab/shared";
-import { addMember, ApiError, listMembers, removeMember, updateMemberRole } from "@/lib/api";
+import { addMember, ApiError, cancelInvitation, listMembers, listSentInvitations, removeMember, updateMemberRole } from "@/lib/api";
 
 type Role = "editor" | "viewer";
 
 export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [members, setMembers] = useState<MemberInfo[] | null>(null);
+  const [pending, setPending] = useState<MemberInfo[]>([]);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("editor");
   const [error, setError] = useState<string | null>(null);
@@ -16,6 +17,8 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
 
   const refresh = useCallback(() => {
     listMembers(docId).then(setMembers).catch(() => setError("Could not load the member list."));
+    // Only the owner may read these; for everyone else the list stays empty.
+    listSentInvitations(docId).then(setPending).catch(() => setPending([]));
   }, [docId]);
 
   useEffect(() => {
@@ -58,7 +61,7 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
           <option value="editor">Can edit</option>
           <option value="viewer">Can view</option>
         </select>
-        <button className="btn primary" disabled={busy}>Add</button>
+        <button className="btn primary" disabled={busy}>Invite</button>
       </form>
       {error && <p className="form-error" role="alert">{error}</p>}
 
@@ -83,6 +86,18 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
           </li>
         ))}
       </ul>
+      {pending.length > 0 && (
+        <ul className="members" aria-label="Pending invitations">
+          {pending.map((p) => (
+            <li key={p.userId}>
+              <span className="avatar" style={{ background: colorForUser(p.userId) }} aria-hidden>{initials(p.name)}</span>
+              <span className="member-name">{p.name}<span className="muted small"> {p.email}</span></span>
+              <span className="pill">{p.role}, pending</span>
+              <button className="btn ghost" disabled={busy} onClick={() => void run(() => cancelInvitation(docId, p.userId))}>Cancel</button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="dialog-foot">
         <button className="btn" onClick={() => ref.current?.close()}>Done</button>
       </div>

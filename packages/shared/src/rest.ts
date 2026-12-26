@@ -65,3 +65,5 @@ export interface ActivityPayload {
   otherName?: string;
 }
 export interface ActivityItem { id: string; kind: ActivityKind; payload: ActivityPayload; createdAt: string; userId: string | null; userName: string | null }
+/** A pending invitation, as the invited person sees it. */
+export interface InvitationInfo { docId: string; docName: string; role: "editor" | "viewer"; invitedByName: string; invitedByEmail: string; createdAt: string }

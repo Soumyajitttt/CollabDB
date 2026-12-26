@@ -122,7 +122,6 @@ export function Workspace({ docId }: { docId?: string }) {
       </header>
 
       {forbidden && <p className="banner" role="alert">You don’t have access to this table (or it was just removed from you). Ask its owner to share it with you.</p>}
-      {net?.role === "viewer" && <p className="banner">View only: you can follow along, but you can’t edit this table.</p>}
 
       {state?.status === "ready" && !forbidden ? (
         <>

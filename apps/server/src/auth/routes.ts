@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { ZodError } from "zod";
 import {
   ActivityItem, ActivityQuery, AddMemberBody, CreateDocBody, DocIdParam, DocSummary, LoginBody, MemberInfo, PublicUser,
-  RegisterBody, RestoreBody, SaveVersionBody, UpdateMemberBody, VersionIdParam, verifyAccessToken,
+  InvitationInfo, RegisterBody, RestoreBody, SaveVersionBody, UpdateMemberBody, VersionIdParam, verifyAccessToken,
 } from "@collab/shared";
 import type { DocManager } from "../docs/DocManager";
 import { listVersions, previewVersion, restoreVersion, saveVersion, deleteVersion } from "../docs/versions";
@@ -165,13 +165,49 @@ export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router
     const target = u.rows[0];
     if (!target) return void res.status(404).json({ error: "USER_NOT_FOUND" });
     if ((await roleOf(docId, target.id)) === "owner") return void res.status(409).json({ error: "ALREADY_OWNER" });
-    await pool.query(
-      `INSERT INTO document_members (doc_id, user_id, role) VALUES ($1, $2, $3)
-       ON CONFLICT (doc_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+    const member = { userId: target.id, email: target.email, name: target.name, role: body.role } satisfies MemberInfo;
+    // Someone who already has access just gets the new role. Everyone else gets an invitation.
+    const updated = await pool.query(
+      "UPDATE document_members SET role = $3 WHERE doc_id = $1 AND user_id = $2",
       [docId, target.id, body.role],
     );
-    await onMembershipChanged(docId, target.id);
-    res.status(201).json({ member: { userId: target.id, email: target.email, name: target.name, role: body.role } satisfies MemberInfo });
+    if (updated.rowCount) {
+      await onMembershipChanged(docId, target.id);
+      return void res.status(201).json({ member, pending: false });
+    }
+    await pool.query(
+      `INSERT INTO document_invitations (doc_id, user_id, role, invited_by) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (doc_id, user_id) DO UPDATE SET role = EXCLUDED.role, invited_by = EXCLUDED.invited_by, created_at = now()`,
+      [docId, target.id, body.role, req.userId],
+    );
+    res.status(201).json({ member, pending: true });
+  }));
+
+  /** Invitations not answered yet (owner only). */
+  r.get("/:id/invitations", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    const me = await roleOf(docId, req.userId!);
+    if (!me) return void res.status(404).json({ error: "NOT_FOUND" });
+    if (me !== "owner") return void res.status(403).json({ error: "FORBIDDEN" });
+    const { rows } = await pool.query<MemberInfo>(
+      `SELECT u.id AS "userId", u.email, u.name, i.role
+         FROM document_invitations i JOIN users u ON u.id = i.user_id
+        WHERE i.doc_id = $1 ORDER BY i.created_at`,
+      [docId],
+    );
+    res.json({ invitations: rows });
+  }));
+
+  /** Owner takes an invitation back. */
+  r.delete("/:id/invitations/:userId", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.id);
+    const targetId = DocIdParam.parse(req.params.userId);
+    const me = await roleOf(docId, req.userId!);
+    if (!me) return void res.status(404).json({ error: "NOT_FOUND" });
+    if (me !== "owner") return void res.status(403).json({ error: "FORBIDDEN" });
+    const d = await pool.query("DELETE FROM document_invitations WHERE doc_id = $1 AND user_id = $2", [docId, targetId]);
+    if (!d.rowCount) return void res.status(404).json({ error: "NOT_FOUND" });
+    res.json({ ok: true });
   }));
 
   r.patch("/:id/members/:userId", wrap(async (req, res) => {
@@ -269,6 +305,48 @@ export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router
       [docId, limit],
     );
     res.json({ items: rows });
+  }));
+
+  return r;
+}
+
+/** The signed-in person's own invitations: list, accept, reject. */
+export function invitationsRouter(pool: Pool, config: Config, onMembershipChanged: DocsHooks["onMembershipChanged"]): Router {
+  const r = Router();
+  r.use(requireAuth(config));
+
+  r.get("/", wrap(async (req, res) => {
+    const { rows } = await pool.query<InvitationInfo>(
+      `SELECT d.id AS "docId", d.name AS "docName", i.role, u.name AS "invitedByName",
+              u.email AS "invitedByEmail", i.created_at AS "createdAt"
+         FROM document_invitations i
+         JOIN documents d ON d.id = i.doc_id
+         JOIN users u ON u.id = i.invited_by
+        WHERE i.user_id = $1 ORDER BY i.created_at DESC`,
+      [req.userId],
+    );
+    res.json({ invitations: rows });
+  }));
+
+  r.post("/:docId/accept", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.docId);
+    // One statement, so the invitation cannot be used twice or lost half way.
+    const { rowCount } = await pool.query(
+      `WITH taken AS (DELETE FROM document_invitations WHERE doc_id = $1 AND user_id = $2 RETURNING doc_id, user_id, role)
+       INSERT INTO document_members (doc_id, user_id, role) SELECT doc_id, user_id, role FROM taken
+       ON CONFLICT (doc_id, user_id) DO NOTHING`,
+      [docId, req.userId],
+    );
+    if (!rowCount) return void res.status(404).json({ error: "NOT_FOUND" });
+    await onMembershipChanged(docId, req.userId!);
+    res.json({ ok: true });
+  }));
+
+  r.delete("/:docId", wrap(async (req, res) => {
+    const docId = DocIdParam.parse(req.params.docId);
+    const d = await pool.query("DELETE FROM document_invitations WHERE doc_id = $1 AND user_id = $2", [docId, req.userId]);
+    if (!d.rowCount) return void res.status(404).json({ error: "NOT_FOUND" });
+    res.json({ ok: true });
   }));
 
   return r;

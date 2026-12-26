@@ -2,15 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRightStartOnRectangleIcon, MagnifyingGlassIcon, PlusIcon, TableCellsIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, PlusIcon, TableCellsIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useSession } from "next-auth/react";
 import { colorForUser, initials, type DocSummary, type MemberInfo } from "@collab/shared";
 import { createDocument, deleteDocument, listDocs, listMembers } from "@/lib/api";
 import { browserIDB, browserKV } from "@/lib/browserStorage";
+import { listCache } from "@/lib/listCache";
 import { forgetDoc, loadList, saveList, tablesOnDevice } from "@/lib/localData";
 import { TableListSkeleton } from "./Skeletons";
 import { DeleteDialog } from "./DeleteDialog";
-import { SignOutDialog } from "./SignOutDialog";
+import { Notice } from "./Notice";
+import { HomeSidebar } from "./HomeSidebar";
 
 type Item = Pick<DocSummary, "id" | "name" | "role">;
 
@@ -35,42 +37,53 @@ function MemberStack({ members }: { members?: MemberInfo[] }) {
 export function DocList() {
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const [docs, setDocs] = useState<Item[] | null>(null);
+  const [docs, setDocs] = useState<Item[] | null>(() => listCache(userId).docs ?? null);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null); // set when the list below is the saved copy
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const [opening, setOpening] = useState<string | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
   const [onDevice, setOnDevice] = useState<Set<string>>(new Set()); // only meaningful for the saved list
   const [notHere, setNotHere] = useState<string | null>(null);
 
   const nameRef = useRef<HTMLInputElement>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
-  const [members, setMembers] = useState<Record<string, MemberInfo[]>>({}); // by table id
+  const [members, setMembers] = useState<Record<string, MemberInfo[]>>(() => listCache(userId).members); // by table id
+  const asked = useRef(new Set<string>()); // members already requested on this visit
+  const removed = useRef(new Set<string>()); // deleted here; a slower list request must not bring them back
 
-  // One request per table that has no members loaded yet. Skipped for the saved (offline) list.
+  // One request per table on each visit; cached avatars show meanwhile. Skipped for the saved (offline) list.
   useEffect(() => {
     if (!docs || savedAt !== null) return;
     for (const { id } of docs) {
-      if (members[id]) continue;
+      if (asked.current.has(id)) continue;
+      asked.current.add(id);
       listMembers(id)
         .then((m) => setMembers((all) => ({ ...all, [id]: m })))
         .catch(() => {}); // the row just shows no avatars
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when the list changes
-  }, [docs, savedAt]);
+    }, [docs, savedAt]);
+
+  // Remember what the server sent (not the offline copy) for the next visit.
+  useEffect(() => {
+    const cache = listCache(userId);
+    if (docs && savedAt === null) cache.docs = docs;
+    Object.assign(cache.members, members);
+  }, [userId, docs, members, savedAt]);
 
   useEffect(() => {
     if (!userId) return;
     let alive = true;
+    const cached = listCache(userId).docs;
+    if (cached) setDocs((d) => d ?? cached);
     listDocs()
       .then((d) => {
         if (!alive) return;
-        setDocs(d);
+        const fresh = d.filter((x) => !removed.current.has(x.id));
+        setDocs(fresh);
         setSavedAt(null);
         setError(null);
-        saveList(browserKV, userId, d); // id, name and role only
+        saveList(browserKV, userId, fresh); // id, name and role only
       })
       .catch(async () => {
         if (!alive) return;
@@ -104,6 +117,7 @@ export function DocList() {
 
   async function remove(id: string) {
     await deleteDocument(id);
+    removed.current.add(id);
     const left = (docs ?? []).filter((d) => d.id !== id);
     setDocs(left);
     if (userId) {
@@ -116,19 +130,7 @@ export function DocList() {
 
   return (
     <div className="home">
-      <aside className="home-side">
-        <span className="brand">CollabDB</span>
-        <Link href="/" className="home-link" aria-current="page"><TableCellsIcon className="icon" aria-hidden />Tables</Link>
-        <div className="home-user">
-          <div className="home-who">
-            {userId && <span className="avatar" style={{ background: colorForUser(userId) }} aria-hidden>{initials(session?.user?.name ?? "")}</span>}
-            <span className="home-username">{session?.user?.name ?? ""}</span>
-          </div>
-          <button className="btn" onClick={() => setSigningOut(true)} disabled={!userId}>
-            <ArrowRightStartOnRectangleIcon className="icon" aria-hidden />Sign out
-          </button>
-        </div>
-      </aside>
+      <HomeSidebar current="tables" />
 
       <main className="home-main">
         <h1>Your tables</h1>
@@ -145,11 +147,11 @@ export function DocList() {
         </div>
 
         {savedAt !== null && (
-          <p className="banner" role="status">
-            You’re offline, or the server can’t be reached. This is the list saved on {new Date(savedAt).toLocaleString()}; it may be out of date.
-          </p>
+          <Notice tone="offline" title="You’re offline, or the server can’t be reached">
+            Showing the list saved on {new Date(savedAt).toLocaleString()}. It may be out of date.
+          </Notice>
         )}
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <Notice tone="error" title={error} />}
 
         <div className="home-table">
           {docs?.length !== 0 && <div className="home-cols"><span>Name</span><span>Members</span><span>Your role</span><i className="row-action" aria-hidden /></div>}
@@ -180,7 +182,7 @@ export function DocList() {
                   <span className="muted small">Not on this device</span>
                 </button>
                 {notHere === d.id && (
-                  <p className="form-error" role="alert">This table can’t be opened offline on this device. Open it once while connected first.</p>
+                  <Notice tone="offline" title="This table isn’t saved on this device">Open it once while connected, then it works offline.</Notice>
                 )}
               </>
             ) : (
@@ -216,7 +218,6 @@ export function DocList() {
           onClose={() => setDeleting(null)}
         />
       )}
-      {signingOut && userId && <SignOutDialog userId={userId} onClose={() => setSigningOut(false)} />}
       </main>
     </div>
   );

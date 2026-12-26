@@ -85,6 +85,8 @@ async function signIn(email: string, password: string) {
 
   const share = await fetch(`${SERVER}/docs/${docId}/members`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tokenA}` }, body: JSON.stringify({ email: emailB, role: "viewer" }) });
   must(share.status === 201, "A shares the table with B as a viewer");
+  const accept = await fetch(`${SERVER}/invitations/${docId}/accept`, { method: "POST", headers: { authorization: `Bearer ${await B.getToken()}` } });
+  must(accept.ok, "B accepts the invitation");
 
   const docB2 = new Y.Doc();
   const pB2 = new SyncProvider(docB2, { url: SERVER, docId, getToken: B.getToken });

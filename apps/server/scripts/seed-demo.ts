@@ -56,6 +56,10 @@ async function main() {
   const id: string = created.id ?? created.doc.id;
   await api(`/docs/${id}/members`, { email: people[1]!.email, role: "editor" });
 
+  const guestToken = await (await signIn(people[1]!.email))();
+  const accepted = await fetch(`${SERVER}/invitations/${id}/accept`, { method: "POST", headers: { authorization: `Bearer ${guestToken}` } });
+  if (!accepted.ok) throw new Error(`accept invitation: ${accepted.status}`);
+
   const doc = new Y.Doc();
   const provider = new SyncProvider(doc, { url: SERVER, docId: id, getToken });
   const until = async (f: () => boolean) => { for (let i = 0; !f(); i++) { if (i > 600) throw new Error("sync timed out"); await new Promise((r) => setTimeout(r, 50)); } };

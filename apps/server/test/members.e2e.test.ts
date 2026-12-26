@@ -23,6 +23,12 @@ describe.skipIf(!available)("sharing and live permission changes", () => {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
 
+  /** Share and accept in one step, for tests that need a real member. */
+  const addAccepted = async (owner: U, guest: U, docId: string, role: "editor" | "viewer") => {
+    await api(owner, "POST", `/docs/${docId}/members`, { email: guest.email, role });
+    await api(guest, "POST", `/invitations/${docId}/accept`);
+  };
+
   const setup = async () => {
     const owner = await createUser(server, "Olive Owner");
     const guest = await createUser(server, "Gus Guest");
@@ -40,6 +46,7 @@ describe.skipIf(!available)("sharing and live permission changes", () => {
       const added = await api(owner, "POST", `/docs/${docId}/members`, { email: guest.email.toUpperCase(), role: "viewer" });
       expect(added.status).toBe(201);
       expect((await added.json()).member).toMatchObject({ userId: guest.id, role: "viewer", name: "Gus Guest" });
+      expect((await api(guest, "POST", `/invitations/${docId}/accept`)).status).toBe(200);
 
       expect((await api(guest, "POST", `/docs/${docId}/members`, { email: stranger.email, role: "editor" })).status).toBe(403);
       expect((await api(guest, "PATCH", `/docs/${docId}/members/${guest.id}`, { role: "editor" })).status).toBe(403);
@@ -57,9 +64,26 @@ describe.skipIf(!available)("sharing and live permission changes", () => {
       expect((await api(owner, "GET", `/docs/not-a-uuid/members`)).status).toBe(400);
     });
 
+    it("gives no access until the invitation is accepted, and none after a reject", async () => {
+      const { owner, guest, stranger, docId } = await setup();
+      const invite = () => api(owner, "POST", `/docs/${docId}/members`, { email: guest.email, role: "editor" });
+      expect((await (await invite()).json()).pending).toBe(true);
+      expect((await api(guest, "GET", `/docs/${docId}/members`)).status).toBe(404);
+      expect((await (await api(guest, "GET", "/docs")).json()).docs).toEqual([]);
+      expect((await api(stranger, "POST", `/invitations/${docId}/accept`)).status).toBe(404);
+
+      expect((await api(guest, "DELETE", `/invitations/${docId}`)).status).toBe(200);
+      expect((await api(guest, "POST", `/invitations/${docId}/accept`)).status).toBe(404);
+
+      await invite();
+      expect((await api(guest, "POST", `/invitations/${docId}/accept`)).status).toBe(200);
+      expect((await api(guest, "GET", `/docs/${docId}/members`)).status).toBe(200);
+      expect((await (await api(guest, "GET", "/invitations")).json()).invitations).toEqual([]);
+    });
+
     it("lists members (owner first), shows the doc to the new member, and lets them leave", async () => {
       const { owner, guest, docId } = await setup();
-      await api(owner, "POST", `/docs/${docId}/members`, { email: guest.email, role: "editor" });
+      await addAccepted(owner, guest, docId, "editor");
       const members = (await (await api(guest, "GET", `/docs/${docId}/members`)).json()).members;
       expect(members.map((m: { role: string }) => m.role)).toEqual(["owner", "editor"]);
       const mine = (await (await api(guest, "GET", "/docs")).json()).docs;
@@ -71,7 +95,7 @@ describe.skipIf(!available)("sharing and live permission changes", () => {
 
     it("re-adding an existing member changes their role instead of duplicating them", async () => {
       const { owner, guest, docId } = await setup();
-      await api(owner, "POST", `/docs/${docId}/members`, { email: guest.email, role: "viewer" });
+      await addAccepted(owner, guest, docId, "viewer");
       await api(owner, "POST", `/docs/${docId}/members`, { email: guest.email, role: "editor" });
       const members = (await (await api(owner, "GET", `/docs/${docId}/members`)).json()).members;
       expect(members).toHaveLength(2);
@@ -82,7 +106,7 @@ describe.skipIf(!available)("sharing and live permission changes", () => {
   describe("changes reach people who are already connected", () => {
     it("a viewer promoted to editor can write at once, and demoted again is blocked by the server", async () => {
       const { owner, guest, docId } = await setup();
-      await api(owner, "POST", `/docs/${docId}/members`, { email: guest.email, role: "viewer" });
+      await addAccepted(owner, guest, docId, "viewer");
       const o = track(connect(server, owner.token, docId));
       const g = track(connect(server, guest.token, docId));
       await waitFor(() => synced(o.provider) && synced(g.provider));
@@ -108,7 +132,7 @@ describe.skipIf(!available)("sharing and live permission changes", () => {
 
     it("removing a member disconnects them from the document and clears their cursor", async () => {
       const { owner, guest, docId } = await setup();
-      await api(owner, "POST", `/docs/${docId}/members`, { email: guest.email, role: "editor" });
+      await addAccepted(owner, guest, docId, "editor");
       const o = track(connect(server, owner.token, docId));
       const g = track(connect(server, guest.token, docId));
       await waitFor(() => synced(o.provider) && synced(g.provider));

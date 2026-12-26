@@ -174,6 +174,7 @@ export function Grid({
   return (
     <div className="grid-wrap">
       <div className="grid-tools" role="toolbar" aria-label="Table actions">
+        {readOnly && <p className="view-note">View only: you can follow along, but you can’t edit this table.</p>}
         <div className="tool-group">
         <button className="btn" disabled={readOnly} onClick={() => { appendRow(doc); setTimeout(() => moveTo(rows.length, active.c), 0); }}><PlusIcon className="icon" aria-hidden />Add row</button>
         <button

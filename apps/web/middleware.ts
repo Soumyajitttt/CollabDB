@@ -12,4 +12,4 @@ export default async function middleware(req: NextRequest) {
 }
 
 // /local (the browser-only table) and /login stay public.
-export const config = { matcher: ["/", "/doc/:path*"] };
+export const config = { matcher: ["/", "/doc/:path*", "/invitations"] };

@@ -40,9 +40,13 @@ test("two people edit offline, reconnect, and both keep everything after a reloa
   await expect(rows(ann.page)).toHaveCount(3);
   await ann.page.getByRole("button", { name: "Share" }).click();
   await ann.page.getByLabel("Email", { exact: true }).fill(bob.email);
-  await ann.page.getByRole("button", { name: "Add", exact: true }).click();
+  await ann.page.getByRole("button", { name: "Invite", exact: true }).click();
   await expect(ann.page.getByRole("dialog").getByText(bob.email)).toBeVisible();
   await ann.page.getByRole("button", { name: "Done", exact: true }).click();
+
+  await bob.page.goto(new URL("/invitations", ann.page.url()).href);
+  await bob.page.getByRole("button", { name: "Accept" }).click();
+  await expect(bob.page.getByRole("status")).toContainText("You joined");
 
   await bob.page.goto(ann.page.url());
   await expect(rows(bob.page)).toHaveCount(3);

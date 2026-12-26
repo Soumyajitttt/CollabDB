@@ -1,4 +1,4 @@
-import type { ActivityItem, DocSummary, MemberInfo, RestorePreview, RestoreResult, VersionInfo } from "@collab/shared";
+import type { ActivityItem, DocSummary, InvitationInfo, MemberInfo, RestorePreview, RestoreResult, VersionInfo } from "@collab/shared";
 
 export const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL ?? "http://localhost:4000";
 
@@ -36,7 +36,14 @@ export const deleteDocument = (docId: string) => serverFetch<{ ok: true }>(`/doc
 export const listMembers = (docId: string) =>
   serverFetch<{ members: MemberInfo[] }>(`/docs/${docId}/members`).then((r) => r.members);
 export const addMember = (docId: string, email: string, role: "editor" | "viewer") =>
-  serverFetch<{ member: MemberInfo }>(`/docs/${docId}/members`, { method: "POST", body: JSON.stringify({ email, role }) }).then((r) => r.member);
+  serverFetch<{ member: MemberInfo; pending: boolean }>(`/docs/${docId}/members`, { method: "POST", body: JSON.stringify({ email, role }) }).then((r) => r.member);
+export const listSentInvitations = (docId: string) =>
+  serverFetch<{ invitations: MemberInfo[] }>(`/docs/${docId}/invitations`).then((r) => r.invitations);
+export const cancelInvitation = (docId: string, userId: string) =>
+  serverFetch<{ ok: true }>(`/docs/${docId}/invitations/${userId}`, { method: "DELETE" });
+export const listInvitations = () => serverFetch<{ invitations: InvitationInfo[] }>("/invitations").then((r) => r.invitations);
+export const acceptInvitation = (docId: string) => serverFetch<{ ok: true }>(`/invitations/${docId}/accept`, { method: "POST" });
+export const rejectInvitation = (docId: string) => serverFetch<{ ok: true }>(`/invitations/${docId}`, { method: "DELETE" });
 export const updateMemberRole = (docId: string, userId: string, role: "editor" | "viewer") =>
   serverFetch<{ ok: true }>(`/docs/${docId}/members/${userId}`, { method: "PATCH", body: JSON.stringify({ role }) });
 export const removeMember = (docId: string, userId: string) =>
