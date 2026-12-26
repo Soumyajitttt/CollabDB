@@ -93,9 +93,9 @@ test("offline table list: a table never opened here says so instead of opening e
 
   await page.route("http://localhost:4100/**", (r) => r.abort()); // the sync server is unreachable
   await page.reload();
-  await expect(page.getByText("This is the list saved on")).toBeVisible();
+  await expect(page.getByText("Showing the list saved on")).toBeVisible();
   await expect(page.getByRole("link", { name: /^Opened/ })).toBeVisible();
   await page.getByRole("button", { name: /Never opened/ }).click();
-  await expect(page.getByText("can’t be opened offline on this device")).toBeVisible();
+  await expect(page.getByText("This table isn’t saved on this device")).toBeVisible();
   await context.close();
 });
