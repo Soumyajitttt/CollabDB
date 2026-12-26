@@ -19,6 +19,11 @@ const ROW_H = 36;
 const COL_W = 180;
 const GUTTER_W = 64;
 const ADD_W = 56;
+const MIN_W = 100;
+const MAX_W = 800;
+
+/** Column widths are a personal view setting: kept in this browser, per table, not synced to others. */
+const widthsKey = () => `collab-db:colw:${window.location.pathname}`;
 
 const helper = createColumnHelper<RowInfo>();
 const TYPES: ColumnType[] = ["text", "longtext", "number", "checkbox", "select", "date"];
@@ -42,6 +47,33 @@ export function Grid({
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
 
+  const [widths, setWidths] = useState<Record<string, number>>({}); // by column id
+  useEffect(() => {
+    try { setWidths(JSON.parse(localStorage.getItem(widthsKey()) ?? "{}") ?? {}); } catch { /* keep the defaults */ }
+  }, []);
+  const widthOf = (id: string) => widths[id] ?? COL_W;
+  const resize = (id: string, w: number) => {
+    setWidths((all) => {
+      const next = { ...all, [id]: Math.round(Math.min(MAX_W, Math.max(MIN_W, w))) };
+      try { localStorage.setItem(widthsKey(), JSON.stringify(next)); } catch { /* not remembered */ }
+      return next;
+    });
+  };
+  const startResize = (e: React.PointerEvent<HTMLElement>, id: string) => {
+    e.preventDefault();
+    const handle = e.currentTarget;
+    const from = e.clientX;
+    const start = widthOf(id);
+    handle.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => resize(id, start + ev.clientX - from);
+    const stop = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("lostpointercapture", stop);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("lostpointercapture", stop);
+  };
+
   const columns = useMemo<ColumnDef<RowInfo, any>[]>(
     () => cols.map((c) => helper.display({ id: c.id, header: c.name, size: COL_W })),
     [cols],
@@ -64,8 +96,8 @@ export function Grid({
     provider.setPresence(engaged && row && col ? { rowId: row.id, colId: col.id } : null, engaged && editing && !readOnly);
   }, [provider, rows, cols, active, editing, engaged, readOnly]);
 
-  const width = GUTTER_W + cols.length * COL_W + ADD_W;
-  const template = `${GUTTER_W}px repeat(${cols.length}, ${COL_W}px) ${ADD_W}px minmax(0, 1fr)`;
+  const width = GUTTER_W + cols.reduce((sum, c) => sum + widthOf(c.id), 0) + ADD_W;
+  const template = [`${GUTTER_W}px`, ...cols.map((c) => `${widthOf(c.id)}px`), `${ADD_W}px`, "minmax(0, 1fr)"].join(" ");
   const focusGrid = () => gridRef.current?.focus();
 
   const clamp = useCallback(
@@ -201,6 +233,24 @@ export function Grid({
                       {!readOnly && <button className="icon-btn" aria-label={`Delete column ${col.name}`} onClick={() => deleteColumn(doc, col.id)}>×</button>}
                     </>
                   )}
+                  <span
+                    className="col-resizer"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={`Resize column ${col.name}`}
+                    aria-valuenow={widthOf(col.id)}
+                    aria-valuemin={MIN_W}
+                    aria-valuemax={MAX_W}
+                    tabIndex={0}
+                    title="Drag to resize, double-click to reset"
+                    onPointerDown={(e) => startResize(e, col.id)}
+                    onDoubleClick={() => resize(col.id, COL_W)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                      e.preventDefault();
+                      resize(col.id, widthOf(col.id) + (e.key === "ArrowRight" ? 16 : -16));
+                    }}
+                  />
                 </div>
               );
             })}

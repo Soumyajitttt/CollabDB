@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MemberInfo } from "@collab/shared";
+import { colorForUser, initials, type MemberInfo } from "@collab/shared";
 import { addMember, ApiError, listMembers, removeMember, updateMemberRole } from "@/lib/api";
 
 type Role = "editor" | "viewer";
@@ -66,6 +66,7 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
         {members === null && <li className="muted">Loading…</li>}
         {members?.map((m) => (
           <li key={m.userId}>
+            <span className="avatar" style={{ background: colorForUser(m.userId) }} aria-hidden>{initials(m.name)}</span>
             <span className="member-name">{m.name}<span className="muted small"> {m.email}</span></span>
             {m.role === "owner" ? (
               <span className="pill">owner</span>

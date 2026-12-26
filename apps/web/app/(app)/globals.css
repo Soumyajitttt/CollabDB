@@ -415,10 +415,11 @@ body:has(.home) { background: #0e0e0e; }
 
 .home .home-side { border-radius: 0; box-shadow: none; }
 
-/* sidebar item: plain, no box or marker */
-.home .home-link { position: relative; border-radius: 0; background: transparent; padding: 8px 12px; }
+/* sidebar item: the current page gets a filled pill and an orange icon */
+.home .home-link { position: relative; border-radius: 10px; background: transparent; padding: 8px 12px; }
 .home .home-link:hover { color: var(--ink); background: transparent; }
-.home .home-link[aria-current="page"] { font-weight: 600; }
+.home .home-link[aria-current="page"] { background: var(--surface-2); font-weight: 600; }
+.home .home-link[aria-current="page"] svg { color: var(--accent); }
 
 /* open list: no outer box, hairline dividers */
 .home .home-table { border: 0; border-radius: 0; background: transparent; }
@@ -428,8 +429,8 @@ body:has(.home) { background: #0e0e0e; }
 /* list text in white instead of grey */
 .home .home-cols, .home .home-cols *, .home .doccard .pill, .home .doccard .muted { color: var(--ink); }
 .home .doccard svg { display: none; }
-.home .doccard::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #555555; transition: background-color .2s, box-shadow .2s; }
-.home .doccard:hover::before, .home .doccard:focus-visible::before { background: #ff8a2a; box-shadow: 0 0 0 3px rgb(249 115 22 / .2), 0 0 10px 3px rgb(249 115 22 / .75); }
+.home .doccard::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #555555; transition: background-color .2s; }
+.home .doccard:hover::before, .home .doccard:focus-visible::before { background: #ff8a2a; }
 /* role as plain text instead of a boxed tag */
 .home .doccard .pill { border: 0; background: transparent; padding-inline: 0; }
 .home .skel-item { border-top: 0; }
@@ -443,3 +444,84 @@ body:has(.home) { background: #0e0e0e; }
 .home .doccard .doccard-name, .home .doccard .pill, .home .doccard .muted { transition: color .2s; }
 .home .doccard:hover .doccard-name, .home .doccard:hover .pill, .home .doccard:hover .muted,
 .home .doccard:focus-visible .doccard-name, .home .doccard:focus-visible .pill, .home .doccard:focus-visible .muted { color: #ff8a2a; }
+/* table list: three equal columns, so Members sits in the middle */
+.home-cols::before { content: ""; flex: none; width: 6px; } /* lines up with the row dot */
+.home-cols > span, .home .doccard > .doccard-name, .home .doccard > .doccard-members, .home .doccard > :last-child { flex: 1 1 0; min-width: 0; }
+.home-cols > span:nth-child(2), .doccard-members { display: flex; justify-content: center; }
+.home-cols > span:last-child, .home .doccard > :last-child { text-align: right; }
+.home .doccard .avatar { border: 2px solid var(--bg); }
+.home .doccard .avatar + .avatar { margin-left: -8px; }
+.home .doccard .avatar.more { background: #333333; }
+
+/* sign-out warning card and its button */
+.home .warn-box { margin-top: 16px; padding: 14px 16px; border-radius: 14px; line-height: 1.5; }
+.home .warn-box strong { display: block; }
+.home .warn-box ul { list-style: disc; margin: 8px 0; padding-left: 20px; }
+.home .btn.danger, .home .btn.danger:hover:not(:disabled) { color: #fff; border-color: #ef2b2b; background: linear-gradient(#ff4d4d, #e11d1d); box-shadow: inset 0 2px 0 rgb(255 255 255 / .35); }
+.home .btn.danger:hover:not(:disabled) { filter: brightness(1.1); }
+
+/* table page in the home page's neutral greys; layout unchanged */
+body:has(.work) { background: #0e0e0e; }
+.shell.work { --bg: #0e0e0e; --surface: #0e0e0e; --surface-2: #171717; --ink: #ededed; --muted: #999999; --line: #262626; --accent: #f9731c; --accent-soft: #222222; --btn-ink: #fff; --shine: inset 0 1px 0 rgb(255 255 255 / .12); }
+.work > .top { background: #141414; }
+.work .top h1 { font-family: "Bricolage Grotesque", system-ui, sans-serif; font-weight: 700; letter-spacing: -.02em; }
+.work .btn { border-radius: 12px !important; font-weight: 600; background: #2a2a2a; border-color: #2a2a2a; box-shadow: var(--shine); }
+.work .btn:hover:not(:disabled) { background: #333333; border-color: #333333; }
+.work .btn[aria-pressed="true"] { background: #3a3a3a; border-color: #555555; }
+.work .btn.primary, .work .btn.primary:hover:not(:disabled) { color: #fff; border-color: #f9731c; background: linear-gradient(#ff8a2a, #f9650c); box-shadow: inset 0 2px 0 rgb(255 255 255 / .45); }
+.work .btn.danger, .work .btn.danger:hover:not(:disabled) { color: #fff; border-color: #ef2b2b; background: linear-gradient(#ff4d4d, #e11d1d); box-shadow: inset 0 2px 0 rgb(255 255 255 / .35); }
+.work .tool-group { border-radius: 12px !important; overflow: hidden; background: #2a2a2a; border-color: #2a2a2a; box-shadow: var(--shine); }
+.work .grid-tools .tool-group .btn { border-radius: 0 !important; background: transparent; box-shadow: none; }
+.work .grid-tools .tool-group .btn:hover:not(:disabled) { background: #333333; }
+.work .check { border-radius: 4px !important; }
+.work input:not(.editor):not(.check), .work select, .work .banner { border-radius: 8px !important; }
+.work .dialog { border-radius: 24px !important; background: #171717; box-shadow: var(--shine), 0 24px 48px -12px #000; }
+.work .check:checked::after { color: #fff; }
+.work ::-webkit-scrollbar-thumb { background: #333333; }
+.work ::-webkit-scrollbar-thumb:hover { background: #555555; }
+@supports not selector(::-webkit-scrollbar) { .work * { scrollbar-color: #333333 transparent; } }
+
+/* role as plain text, like the table list */
+.work .role { border: 0; padding: 0; }
+
+/* sync status gets a dot (green / orange / red); a divider separates it from the role */
+.work .sync { display: inline-flex; align-items: center; gap: 6px; }
+.work .sync::before { content: ""; width: 6px; height: 6px; flex: none; border-radius: 50% !important; background: var(--ok); }
+.work .sync.warn::before { background: var(--accent); }
+.work .sync.off::before { background: var(--danger); }
+.work .role { border-left: 1px solid #444444; padding-left: 12px; }
+
+/* share dialog: avatar before each member; owner as plain text */
+.members .avatar { width: 28px; height: 28px; flex: none; margin: 0; border: 0; }
+.members .pill { border: 0; background: transparent; padding-inline: 0; }
+
+/* dropdowns. Fallback for browsers that draw the list themselves: dark options */
+select option { background: #171717; color: #ededed; }
+/* where the browser allows it, style the whole list */
+@supports (appearance: base-select) {
+  .home select, .work select, .home select::picker(select), .work select::picker(select) { appearance: base-select; }
+  .home select, .work select { min-height: 0; align-items: center; gap: 8px; cursor: pointer; }
+  .home select::picker-icon, .work select::picker-icon { color: #999999; font-size: 10px; }
+  .home select::picker(select), .work select::picker(select) { margin-block: 6px; padding: 6px; min-width: max(anchor-size(width), 140px); border: 1px solid #333333; border-radius: 12px; background: #1c1c1c; box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), 0 16px 32px -8px #000; }
+  .home select option, .work select option { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 0; padding: 8px 10px; border-radius: 8px !important; background: transparent; color: #ededed; font-size: 13px; font-weight: 500; cursor: pointer; outline: none; }
+  .home select option:hover, .work select option:hover, .home select option:focus-visible, .work select option:focus-visible { background: #2a2a2a; }
+  .home select option:checked, .work select option:checked { color: #ff8a2a; }
+  .home select option::checkmark, .work select option::checkmark { order: 1; }
+  .work .htype-select:open { opacity: 1; }
+}
+
+/* selected option: Heroicons CheckIcon (24/outline) in place of the browser's tick */
+@supports (appearance: base-select) {
+  .home select option::checkmark, .work select option::checkmark { content: ""; width: 16px; height: 16px; flex: none; background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke-width='1.5' stroke='black'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m4.5 12.75 6 6 9-13.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+}
+
+/* grid checkbox tick: Heroicons CheckIcon, drawn a little heavier so it reads at 12px */
+.work .check:checked::after { content: ""; width: 12px; height: 12px; background: #fff;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke-width='3' stroke='black'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m4.5 12.75 6 6 9-13.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+/* drag the right edge of a column header to resize it */
+.col-resizer { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 4; cursor: col-resize; touch-action: none; }
+.col-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
+.col-resizer:hover::after, .col-resizer:active::after, .col-resizer:focus-visible::after { background: var(--accent); }
+.col-resizer:focus-visible { outline: none; }

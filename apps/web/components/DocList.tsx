@@ -4,14 +4,32 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRightStartOnRectangleIcon, MagnifyingGlassIcon, PlusIcon, TableCellsIcon } from "@heroicons/react/24/outline";
 import { useSession } from "next-auth/react";
-import { colorForUser, initials, type DocSummary } from "@collab/shared";
-import { createDocument, listDocs } from "@/lib/api";
+import { colorForUser, initials, type DocSummary, type MemberInfo } from "@collab/shared";
+import { createDocument, listDocs, listMembers } from "@/lib/api";
 import { browserIDB, browserKV } from "@/lib/browserStorage";
 import { loadList, saveList, tablesOnDevice } from "@/lib/localData";
 import { TableListSkeleton } from "./Skeletons";
 import { SignOutDialog } from "./SignOutDialog";
 
 type Item = Pick<DocSummary, "id" | "name" | "role">;
+
+const MAX_AVATARS = 4;
+
+/** Overlapping avatars; anyone past the first few is counted in a "+N" circle. */
+function MemberStack({ members }: { members?: MemberInfo[] }) {
+  if (!members) return <span className="doccard-members" />; // loading, offline or failed
+  const extra = members.length - MAX_AVATARS;
+  return (
+    <span className="doccard-members">
+      <span className="avatars" role="img" aria-label={`Members: ${members.map((m) => m.name).join(", ")}`}>
+        {members.slice(0, MAX_AVATARS).map((m) => (
+          <span key={m.userId} className="avatar" style={{ background: colorForUser(m.userId) }} title={m.name}>{initials(m.name)}</span>
+        ))}
+        {extra > 0 && <span className="avatar more" title={members.slice(MAX_AVATARS).map((m) => m.name).join(", ")}>+{extra}</span>}
+      </span>
+    </span>
+  );
+}
 
 export function DocList() {
   const { data: session } = useSession();
@@ -25,6 +43,20 @@ export function DocList() {
   const [signingOut, setSigningOut] = useState(false);
   const [onDevice, setOnDevice] = useState<Set<string>>(new Set()); // only meaningful for the saved list
   const [notHere, setNotHere] = useState<string | null>(null);
+
+  const [members, setMembers] = useState<Record<string, MemberInfo[]>>({}); // by table id
+
+  // One request per table that has no members loaded yet. Skipped for the saved (offline) list.
+  useEffect(() => {
+    if (!docs || savedAt !== null) return;
+    for (const { id } of docs) {
+      if (members[id]) continue;
+      listMembers(id)
+        .then((m) => setMembers((all) => ({ ...all, [id]: m })))
+        .catch(() => {}); // the row just shows no avatars
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when the list changes
+  }, [docs, savedAt]);
 
   useEffect(() => {
     if (!userId) return;
@@ -107,7 +139,7 @@ export function DocList() {
         {error && <p className="form-error" role="alert">{error}</p>}
 
         <div className="home-table">
-          <div className="home-cols"><span>Name</span><span>Your role</span></div>
+          <div className="home-cols"><span>Name</span><span>Members</span><span>Your role</span></div>
           {docs === null && !error && <TableListSkeleton />}
           {docs?.length === 0 && <p className="home-note">No tables yet. Create your first one above.</p>}
           {!!docs?.length && shown?.length === 0 && <p className="home-note">No table matches “{query.trim()}”.</p>}
@@ -120,6 +152,7 @@ export function DocList() {
                 <button type="button" className="doccard" onClick={() => setNotHere(d.id)}>
                   <TableCellsIcon className="icon muted" aria-hidden />
                   <span className="doccard-name">{d.name}</span>
+                  <MemberStack />
                   <span className="muted small">Not on this device</span>
                 </button>
                 {notHere === d.id && (
@@ -138,6 +171,7 @@ export function DocList() {
               >
                 <TableCellsIcon className="icon muted" aria-hidden />
                   <span className="doccard-name">{d.name}</span>
+                <MemberStack members={members[d.id]} />
                 {opening === d.id ? <span className="muted small">Opening…</span> : <span className="pill">{d.role}</span>}
               </Link>
             )}
