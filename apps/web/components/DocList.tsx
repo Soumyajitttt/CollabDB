@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowRightStartOnRectangleIcon, MagnifyingGlassIcon, PlusIcon, TableCellsIcon } from "@heroicons/react/24/outline";
 import { useSession } from "next-auth/react";
-import type { DocSummary } from "@collab/shared";
+import { colorForUser, initials, type DocSummary } from "@collab/shared";
 import { createDocument, listDocs } from "@/lib/api";
 import { browserIDB, browserKV } from "@/lib/browserStorage";
 import { loadList, saveList, tablesOnDevice } from "@/lib/localData";
+import { TableListSkeleton } from "./Skeletons";
 import { SignOutDialog } from "./SignOutDialog";
 
 type Item = Pick<DocSummary, "id" | "name" | "role">;
@@ -18,6 +20,7 @@ export function DocList() {
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null); // set when the list below is the saved copy
   const [name, setName] = useState("");
+  const [query, setQuery] = useState("");
   const [opening, setOpening] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [onDevice, setOnDevice] = useState<Set<string>>(new Set()); // only meaningful for the saved list
@@ -64,44 +67,58 @@ export function DocList() {
     }
   }
 
-  const nav = "rounded-lg px-3 py-2 text-sm no-underline transition-colors hover:bg-raised";
+  const shown = docs?.filter((d) => d.name.toLowerCase().includes(query.trim().toLowerCase()));
+
   return (
-    <div className="flex min-h-full flex-col md:flex-row">
-      <aside className="flex shrink-0 flex-col gap-1 border-b border-line bg-side p-3 md:sticky md:top-0 md:h-screen md:w-60 md:border-b-0 md:border-r">
-        <span className="brand mb-3 px-2 text-base font-semibold">CollabDB</span>
-        <Link href="/" className={`${nav} bg-raised text-ink`} aria-current="page">Tables</Link>
-        <div className="mt-2 flex items-center gap-2 border-t border-line px-2 pt-3 md:mt-auto">
-          <span className="min-w-0 flex-1 truncate text-sm">{session?.user?.name ?? ""}</span>
-          <button className="btn ghost" onClick={() => setSigningOut(true)} disabled={!userId}>Sign out</button>
+    <div className="home">
+      <aside className="home-side">
+        <span className="brand">CollabDB</span>
+        <Link href="/" className="home-link" aria-current="page"><TableCellsIcon className="icon" aria-hidden />Tables</Link>
+        <div className="home-user">
+          <div className="home-who">
+            {userId && <span className="avatar" style={{ background: colorForUser(userId) }} aria-hidden>{initials(session?.user?.name ?? "")}</span>}
+            <span className="home-username">{session?.user?.name ?? ""}</span>
+          </div>
+          <button className="btn" onClick={() => setSigningOut(true)} disabled={!userId}>
+            <ArrowRightStartOnRectangleIcon className="icon" aria-hidden />Sign out
+          </button>
         </div>
       </aside>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-5 py-8 md:px-10">
-        <div>
-          <h1 className="m-0 text-2xl font-semibold">Your tables</h1>
-          <p className="mt-1 text-muted">Shared tables that keep working offline.</p>
+      <main className="home-main">
+        <h1>Your tables</h1>
+
+        <div className="home-bar">
+          <label className="home-field">
+            <MagnifyingGlassIcon className="icon muted" aria-hidden />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tables" aria-label="Search tables" />
+          </label>
+          <form className="newdoc" onSubmit={create}>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name a new table" maxLength={100} aria-label="New table name" />
+            <button className="btn primary" disabled={!name.trim() || savedAt !== null}><PlusIcon className="icon" aria-hidden />Create table</button>
+          </form>
         </div>
 
-        <form className="newdoc rounded-xl border border-line bg-surface p-3" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name a new table" maxLength={100} aria-label="New table name" />
-          <button className="btn primary" disabled={!name.trim() || savedAt !== null}>Create table</button>
-        </form>
+        {savedAt !== null && (
+          <p className="banner" role="status">
+            You’re offline, or the server can’t be reached. This is the list saved on {new Date(savedAt).toLocaleString()}; it may be out of date.
+          </p>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
 
-      {savedAt !== null && (
-        <p className="banner" role="status">
-          You’re offline, or the server can’t be reached. This is the list saved on {new Date(savedAt).toLocaleString()}; it may be out of date.
-        </p>
-      )}
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {docs === null && !error && <p className="muted">Loading…</p>}
-      {docs?.length === 0 && <p className="muted">No tables yet. Create your first one above.</p>}
-      <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
-        {docs?.map((d) => (
+        <div className="home-table">
+          <div className="home-cols"><span>Name</span><span>Your role</span></div>
+          {docs === null && !error && <TableListSkeleton />}
+          {docs?.length === 0 && <p className="home-note">No tables yet. Create your first one above.</p>}
+          {!!docs?.length && shown?.length === 0 && <p className="home-note">No table matches “{query.trim()}”.</p>}
+          <ul>
+            {shown?.map((d) => (
           <li key={d.id}>
             {savedAt !== null && !onDevice.has(d.id) ? (
               // Opening it offline would show an empty grid, as if the table had no data.
               <>
                 <button type="button" className="doccard" onClick={() => setNotHere(d.id)}>
+                  <TableCellsIcon className="icon muted" aria-hidden />
                   <span className="doccard-name">{d.name}</span>
                   <span className="muted small">Not on this device</span>
                 </button>
@@ -119,13 +136,15 @@ export function DocList() {
                   setOpening(d.id);
                 }}
               >
-                <span className="doccard-name">{d.name}</span>
+                <TableCellsIcon className="icon muted" aria-hidden />
+                  <span className="doccard-name">{d.name}</span>
                 {opening === d.id ? <span className="muted small">Opening…</span> : <span className="pill">{d.role}</span>}
               </Link>
             )}
           </li>
         ))}
-      </ul>
+          </ul>
+        </div>
       {signingOut && userId && <SignOutDialog userId={userId} onClose={() => setSigningOut(false)} />}
       </main>
     </div>

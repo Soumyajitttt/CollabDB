@@ -1,10 +1,9 @@
-import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 async function person(browser: Browser, name: string) {
   const context = await browser.newContext(); // its own cookies and IndexedDB, like another device
   const page = await context.newPage();
-  const email = `e2e-${randomUUID()}@test.dev`;
+  const email = `e2e-${crypto.randomUUID()}@test.dev`;
   await page.goto("/login");
   await page.getByRole("button", { name: "New here? Create an account" }).click();
   await page.getByLabel("Name").fill(name);
@@ -50,6 +49,8 @@ test("two people edit offline, reconnect, and both keep everything after a reloa
   await expect(status(bob.page)).toHaveText("Synced");
 
   for (const p of [ann.page, bob.page]) {
+    await p.goto(`${p.url().split("?")[0]}?offline=1`); // shows the testing-only disconnect button
+    await expect(status(p)).toHaveText("Synced");
     await p.getByRole("button", { name: "Go offline" }).click();
     await expect(status(p)).toContainText("Offline");
   }
@@ -83,7 +84,7 @@ test("offline table list: a table never opened here says so instead of opening e
   await createTable(page, "Never opened");
   await page.getByRole("link", { name: /^Opened/ }).click();
   await expect(status(page)).toHaveText("Synced");
-  await page.getByRole("link", { name: "← Tables" }).click();
+  await page.getByRole("link", { name: /^(← Tables|All tables)$/ }).click();
   await expect(page.getByRole("link", { name: /^Never opened/ })).toBeVisible();
 
   await page.route("http://localhost:4100/**", (r) => r.abort()); // the sync server is unreachable

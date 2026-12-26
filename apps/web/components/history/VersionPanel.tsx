@@ -1,13 +1,26 @@
 "use client";
 
+import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { versionCache } from "@/lib/panelCache";
 import type { RestorePreview, RestoreResult, VersionInfo } from "@collab/shared";
 import { listVersions, previewRestore, restoreVersion, saveVersion } from "@/lib/api";
 import { timeAgo } from "@/lib/activityText";
 import { RestoreDialog } from "./RestoreDialog";
 
+// Backups made by a restore are labelled after what was restored, which nests on every restore. Show the innermost name once.
+function describe(label: string) {
+  let target = label;
+  let m: RegExpMatchArray | null;
+  while ((m = target.match(/^(?:Auto-saved before|Before) restoring ["“](.*)["”]$/))) target = m[1]!;
+  return target === label ? { title: label, detail: null } : { title: "Backup before restore", detail: `Restoring ${target}` };
+}
+
 export function VersionPanel({ docId, canWrite, othersOnline }: { docId: string; canWrite: boolean; othersOnline: number }) {
-  const [versions, setVersions] = useState<VersionInfo[] | null>(null);
+  const { data: session } = useSession();
+  const cacheKey = `${session?.user?.id}:${docId}`;
+  const [versions, setVersions] = useState<VersionInfo[] | null>(() => versionCache.get(cacheKey) ?? null);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState<VersionInfo | null>(null);
@@ -15,8 +28,8 @@ export function VersionPanel({ docId, canWrite, othersOnline }: { docId: string;
   const [message, setMessage] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
-    listVersions(docId).then(setVersions).catch(() => setMessage("Can’t reach the server."));
-  }, [docId]);
+    listVersions(docId).then((v) => { versionCache.set(cacheKey, v); setVersions(v); }).catch(() => setMessage("Can’t reach the server."));
+  }, [docId, cacheKey]);
   useEffect(refresh, [refresh]);
 
   const run = async <T,>(fn: () => Promise<T>, done?: (r: T) => string) => {
@@ -60,15 +73,23 @@ export function VersionPanel({ docId, canWrite, othersOnline }: { docId: string;
       {versions === null && <p className="muted">Loading…</p>}
       {versions?.length === 0 && <p className="muted">No saved versions yet.</p>}
       <ul className="versions">
-        {versions?.map((v) => (
-          <li key={v.id}>
-            <div className="version-head">
-              <strong className="version-name">{v.label}{v.source === "restore" && <span className="tag-auto" title="Saved automatically when a version was restored">auto</span>}</strong>
-              <span className="muted small">{v.createdBy ?? "Someone"} · {timeAgo(v.createdAt)}</span>
-            </div>
-            {canWrite && <button className="btn" disabled={busy} onClick={() => openRestore(v)}>Restore…</button>}
-          </li>
-        ))}
+        {versions?.map((v) => {
+          const { title, detail } = describe(v.label);
+          return (
+            <li key={v.id}>
+              <div className="version-head" title={v.label}>
+                <strong className="version-name">{title}{v.source === "restore" && <span className="tag-auto" title="Saved automatically when a version was restored">auto</span>}</strong>
+                {detail && <span className="version-detail">{detail}</span>}
+                <span className="muted small">{v.createdBy ?? "Someone"} · {timeAgo(v.createdAt)}</span>
+              </div>
+              {canWrite && (
+                <button className="btn version-restore" disabled={busy} onClick={() => openRestore(v)}>
+                  <ArrowPathIcon className="icon" aria-hidden />Restore
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
 
       {restoring && (

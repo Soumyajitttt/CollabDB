@@ -10,6 +10,7 @@
   "dependencies": {
     "@collab/shared": "*",
     "@collab/sync": "*",
+    "@heroicons/react": "^2.2.0",
     "@tanstack/react-table": "^8.20.5",
     "@tanstack/react-virtual": "^3.10.8",
     "fractional-indexing": "^3.2.0",

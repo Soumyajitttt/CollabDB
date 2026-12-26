@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as Y from "yjs";
+import { ArrowUturnLeftIcon, ArrowUturnRightIcon, BarsArrowDownIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { ColumnDef, createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { SyncProvider } from "@collab/sync";
@@ -64,7 +65,7 @@ export function Grid({
   }, [provider, rows, cols, active, editing, engaged, readOnly]);
 
   const width = GUTTER_W + cols.length * COL_W + ADD_W;
-  const template = `${GUTTER_W}px repeat(${cols.length}, ${COL_W}px) ${ADD_W}px`;
+  const template = `${GUTTER_W}px repeat(${cols.length}, ${COL_W}px) ${ADD_W}px minmax(0, 1fr)`;
   const focusGrid = () => gridRef.current?.focus();
 
   const clamp = useCallback(
@@ -90,6 +91,8 @@ export function Grid({
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Typing in the header or the "Add column" box belongs to that control, not to the selected cell.
+    if ((e.target as HTMLElement).closest(".grid-head")) return;
     // Undo / redo of MY edits only (see lib/undo.ts). While typing in a cell the input's own undo applies.
     if (!editing && !readOnly && (e.metaKey || e.ctrlKey) && !e.altKey) {
       const k = e.key.toLowerCase();
@@ -138,6 +141,20 @@ export function Grid({
 
   return (
     <div className="grid-wrap">
+      <div className="grid-tools" role="toolbar" aria-label="Table actions">
+        <div className="tool-group">
+        <button className="btn" disabled={readOnly} onClick={() => { appendRow(doc); setTimeout(() => moveTo(rows.length, active.c), 0); }}><PlusIcon className="icon" aria-hidden />Add row</button>
+        <button
+          className="btn"
+          disabled={readOnly || !rows[active.r]}
+          onClick={() => { const r = rows[active.r]; if (r) insertRow(doc, r.order, rows[active.r + 1]?.order ?? null); }}
+        ><BarsArrowDownIcon className="icon" aria-hidden />Insert below</button>
+        </div>
+        <div className="tool-group">
+        <button className="btn" disabled={readOnly || !undo.canUndo} onClick={undo.undo} aria-label="Undo" title="Undo your last change (Ctrl/Cmd+Z)"><ArrowUturnLeftIcon className="icon" aria-hidden /></button>
+        <button className="btn" disabled={readOnly || !undo.canRedo} onClick={undo.redo} aria-label="Redo" title="Redo (Ctrl/Cmd+Shift+Z)"><ArrowUturnRightIcon className="icon" aria-hidden /></button>
+        </div>
+      </div>
       <div className="grid-scroll" ref={scrollRef} onScroll={onScrollFrame}>
         <div
           ref={gridRef}
@@ -149,7 +166,7 @@ export function Grid({
           onKeyDown={onKeyDown}
           onFocus={() => setEngaged(true)}
           aria-readonly={readOnly || undefined}
-          style={{ width, height: ROW_H + virtual.getTotalSize() }}
+          style={{ width, minWidth: "100%", height: ROW_H + virtual.getTotalSize() }}
         >
           <div className="grid-head" role="row" style={{ gridTemplateColumns: template }}>
             <div className="hcell gutter" />
@@ -276,17 +293,6 @@ export function Grid({
             );
           })}
         </div>
-      </div>
-      <div className="grid-foot">
-        <button className="btn" disabled={readOnly} onClick={() => { appendRow(doc); setTimeout(() => moveTo(rows.length, active.c), 0); }}>Add row</button>
-        <button
-          className="btn"
-          disabled={readOnly || !rows[active.r]}
-          onClick={() => { const r = rows[active.r]; if (r) insertRow(doc, r.order, rows[active.r + 1]?.order ?? null); }}
-        >Insert below</button>
-        <button className="btn" disabled={readOnly || !undo.canUndo} onClick={undo.undo} title="Undo your last change (Ctrl/Cmd+Z)">Undo</button>
-        <button className="btn" disabled={readOnly || !undo.canRedo} onClick={undo.redo} title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
-        <span className="hint">{readOnly ? "View only: arrows move your cursor" : "Arrows move · Enter edits · Tab next cell · Esc cancels · Delete clears"}</span>
       </div>
     </div>
   );
