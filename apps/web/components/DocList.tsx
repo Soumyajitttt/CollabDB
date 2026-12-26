@@ -64,18 +64,28 @@ export function DocList() {
     }
   }
 
+  const nav = "rounded-lg px-3 py-2 text-sm no-underline transition-colors hover:bg-raised";
   return (
-    <main className="shell narrow">
-      <header className="top">
-        <h1 className="brand">CollabDB</h1>
-        <span className="status">{session?.user?.name ?? ""}</span>
-        <button className="btn ghost" onClick={() => setSigningOut(true)} disabled={!userId}>Sign out</button>
-      </header>
+    <div className="flex min-h-full flex-col md:flex-row">
+      <aside className="flex shrink-0 flex-col gap-1 border-b border-line bg-side p-3 md:sticky md:top-0 md:h-screen md:w-60 md:border-b-0 md:border-r">
+        <span className="brand mb-3 px-2 text-base font-semibold">CollabDB</span>
+        <Link href="/" className={`${nav} bg-raised text-ink`} aria-current="page">Tables</Link>
+        <div className="mt-2 flex items-center gap-2 border-t border-line px-2 pt-3 md:mt-auto">
+          <span className="min-w-0 flex-1 truncate text-sm">{session?.user?.name ?? ""}</span>
+          <button className="btn ghost" onClick={() => setSigningOut(true)} disabled={!userId}>Sign out</button>
+        </div>
+      </aside>
 
-      <form className="newdoc" onSubmit={create}>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name a new table" maxLength={100} aria-label="New table name" />
-        <button className="btn primary" disabled={!name.trim() || savedAt !== null}>Create table</button>
-      </form>
+      <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-5 py-8 md:px-10">
+        <div>
+          <h1 className="m-0 text-2xl font-semibold">Your tables</h1>
+          <p className="mt-1 text-muted">Shared tables that keep working offline.</p>
+        </div>
+
+        <form className="newdoc rounded-xl border border-line bg-surface p-3" onSubmit={create}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name a new table" maxLength={100} aria-label="New table name" />
+          <button className="btn primary" disabled={!name.trim() || savedAt !== null}>Create table</button>
+        </form>
 
       {savedAt !== null && (
         <p className="banner" role="status">
@@ -85,7 +95,7 @@ export function DocList() {
       {error && <p className="form-error" role="alert">{error}</p>}
       {docs === null && !error && <p className="muted">Loading…</p>}
       {docs?.length === 0 && <p className="muted">No tables yet. Create your first one above.</p>}
-      <ul className="doclist">
+      <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
         {docs?.map((d) => (
           <li key={d.id}>
             {savedAt !== null && !onDevice.has(d.id) ? (
@@ -116,9 +126,8 @@ export function DocList() {
           </li>
         ))}
       </ul>
-      <p className="muted small"><Link href="/local">Try a table that stays in this browser (no sync)</Link></p>
-
       {signingOut && userId && <SignOutDialog userId={userId} onClose={() => setSigningOut(false)} />}
-    </main>
+      </main>
+    </div>
   );
 }

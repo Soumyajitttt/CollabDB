@@ -38,11 +38,6 @@ export function Workspace({ docId }: { docId?: string }) {
     });
     location.reload();
   };
-  const reset = async () => {
-    if (!confirm("Delete the local copy of this table on this device? Synced data stays on the server.")) return;
-    await wipeLocalAndReload();
-  };
-
   // The server refused a write (READ_ONLY): our local copy has drifted from what it accepted,
   // so throw it away and load the server's version. Guarded so it can never loop.
   const readOnlyError = net?.lastError?.code === "READ_ONLY";
@@ -95,7 +90,6 @@ export function Workspace({ docId }: { docId?: string }) {
             {paused ? "Go online" : "Go offline"}
           </button>
         )}
-        <button className="btn ghost" onClick={reset}>Reset local copy</button>
       </header>
 
       {forbidden && <p className="banner" role="alert">You don’t have access to this table (or it was just removed from you). Ask its owner to share it with you.</p>}

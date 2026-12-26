@@ -35,8 +35,8 @@ function LoginForm() {
   }
 
   return (
-    <main className="auth">
-      <form className="auth-card" onSubmit={submit}>
+    <main className="grid min-h-full place-items-center p-4">
+      <form className="auth-card w-full max-w-sm rounded-2xl border border-line bg-surface p-8" onSubmit={submit}>
         <h1 className="brand">CollabDB</h1>
         <p className="muted">{mode === "signin" ? "Sign in to your tables." : "Create an account."}</p>
         {mode === "register" && (
@@ -53,7 +53,6 @@ function LoginForm() {
         <button type="button" className="btn ghost" onClick={() => { setMode(mode === "signin" ? "register" : "signin"); setError(null); }}>
           {mode === "signin" ? "New here? Create an account" : "Have an account? Sign in"}
         </button>
-        <a className="muted small" href="/local">Or try the local-only table (no account)</a>
       </form>
     </main>
   );
