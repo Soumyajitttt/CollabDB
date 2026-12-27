@@ -3,6 +3,16 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 
+/** Saves pages (both the full load and the client-side navigation form) for offline use. */
+export async function savePages(paths: string[]) {
+  if (process.env.NODE_ENV !== "production" || !("caches" in window)) return;
+  const cache = await caches.open("collab-shell-v1");
+  await Promise.all(paths.flatMap((p) => [
+    fetch(p).then((r) => (r.ok && !r.redirected ? cache.put(p, r) : undefined)),
+    fetch(p, { headers: { RSC: "1" } }).then((r) => (r.ok && !r.redirected ? cache.put(p + "?__rsc", r) : undefined)),
+  ]));
+}
+
 /** Registers the service worker and saves whatever the current page needs to be reloaded offline. */
 export function OfflineShell() {
   const path = usePathname();

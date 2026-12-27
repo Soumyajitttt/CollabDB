@@ -8,6 +8,7 @@ import { colorForUser, initials, type DocSummary, type MemberInfo } from "@colla
 import { createDocument, deleteDocument, listDocs, listMembers } from "@/lib/api";
 import { browserIDB, browserKV } from "@/lib/browserStorage";
 import { listCache } from "@/lib/listCache";
+import { savePages } from "./OfflineShell";
 import { forgetDoc, loadList, saveList, tablesOnDevice } from "@/lib/localData";
 import { TableListSkeleton } from "./Skeletons";
 import { DeleteDialog } from "./DeleteDialog";
@@ -74,6 +75,7 @@ export function DocList() {
   useEffect(() => {
     if (!userId) return;
     let alive = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0; // only the newest load may change the screen
     const cached = listCache(userId).docs;
     if (cached) setDocs((d) => d ?? cached);
@@ -91,6 +93,7 @@ export function DocList() {
     };
 
     const load = () => {
+      clearTimeout(retry);
       const mine = ++attempt;
       if (!navigator.onLine) return void showSaved(mine);
       // A dead connection can leave a request hanging for minutes, so don't wait for it to fail.
@@ -104,8 +107,16 @@ export function DocList() {
           setSavedAt(null);
           setError(null);
           saveList(browserKV, userId, fresh); // id, name and role only
+          // Tables whose data is on this device also need their page, or opening them offline hangs.
+          void tablesOnDevice(browserKV, browserIDB, userId)
+            .then((here) => savePages(fresh.filter((x) => here?.has(x.id)).map((x) => `/doc/${x.id}`)))
+            .catch(() => {});
         })
-        .catch(() => void showSaved(mine))
+        .catch(() => {
+          void showSaved(mine);
+          // A sleeping server can take a minute to wake, so keep trying while the browser says we're online.
+          if (alive && navigator.onLine) retry = setTimeout(load, 15_000);
+        })
         .finally(() => clearTimeout(slow));
     };
 
@@ -115,6 +126,7 @@ export function DocList() {
     window.addEventListener("online", load);
     return () => {
       alive = false;
+      clearTimeout(retry);
       window.removeEventListener("offline", goneOffline);
       window.removeEventListener("online", load);
     };

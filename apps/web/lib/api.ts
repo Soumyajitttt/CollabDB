@@ -16,9 +16,18 @@ export class ApiError extends Error {
 }
 
 async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // Offline must fail at once, and a read on a dead connection must not spin forever. Writes get no time
+  // limit: giving up on one that the server may still apply would be misleading.
+  if (typeof navigator !== "undefined" && !navigator.onLine) throw new TypeError("offline");
+  const signal = !init.method || init.method === "GET" ? AbortSignal.timeout(8000) : undefined;
+  const token = await Promise.race([
+    getToken(),
+    new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason))),
+  ]);
   const res = await fetch(SERVER_URL + path, {
     ...init,
-    headers: { "content-type": "application/json", authorization: `Bearer ${await getToken()}`, ...init.headers },
+    signal,
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...init.headers },
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
