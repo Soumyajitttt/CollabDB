@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowPathIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { versionCache } from "@/lib/panelCache";
 import type { RestorePreview, RestoreResult, VersionInfo } from "@collab/shared";
@@ -30,8 +30,14 @@ export function VersionPanel({ docId, canWrite, canDelete, othersOnline }: { doc
   const [preview, setPreview] = useState<RestorePreview | null | "error">(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const removing = useRef(new Set<string>()); // hidden while their deletion is still in flight
+
   const refresh = useCallback(() => {
-    listVersions(docId).then((v) => { versionCache.set(cacheKey, v); setVersions(v); }).catch(() => setMessage("Can’t reach the server."));
+    listVersions(docId).then((all) => {
+      const v = all.filter((x) => !removing.current.has(x.id));
+      versionCache.set(cacheKey, v);
+      setVersions(v);
+    }).catch(() => setMessage("Can’t reach the server."));
   }, [docId, cacheKey]);
   useEffect(refresh, [refresh]);
 
@@ -62,6 +68,30 @@ export function VersionPanel({ docId, canWrite, canDelete, othersOnline }: { doc
       (r: RestoreResult) => (r.savedCopy ? `Restored. The previous state was saved as “${r.savedCopy.label}”.` : r.changed ? "Restored." : "Nothing needed to change."),
     );
     setRestoring(null);
+  };
+
+  /** Optimistic: the version goes at once and comes back if the server refuses. */
+  const remove = async (version: VersionInfo) => {
+    setMessage(null);
+    removing.current.add(version.id);
+    setVersions((list) => {
+      const left = list && list.filter((x) => x.id !== version.id);
+      if (left) versionCache.set(cacheKey, left);
+      return left;
+    });
+    toast("Version deleted.");
+    // Not awaited, so the dialog closes straight away.
+    void deleteVersion(docId, version.id).then(
+      () => { removing.current.delete(version.id); },
+      () => {
+        removing.current.delete(version.id);
+        const failed = `Could not delete “${version.label}”.`;
+        setMessage(failed);
+        toast(failed);
+        setVersions((list) => list && (list.some((x) => x.id === version.id) ? list : [version, ...list]));
+        refresh(); // puts it back in its proper place
+      },
+    );
   };
 
   return (
@@ -104,7 +134,7 @@ export function VersionPanel({ docId, canWrite, canDelete, othersOnline }: { doc
         <DeleteDialog
           title="Delete this version?"
           message={`“${deleting.label}” will be removed for everyone. The table itself does not change. This cannot be undone.`}
-          onConfirm={async () => { await deleteVersion(docId, deleting.id); toast("Version deleted."); refresh(); }}
+          onConfirm={() => remove(deleting)}
           onClose={() => setDeleting(null)}
         />
       )}
