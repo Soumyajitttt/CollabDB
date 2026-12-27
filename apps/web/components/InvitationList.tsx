@@ -7,6 +7,7 @@ import type { InvitationInfo } from "@collab/shared";
 import { acceptInvitation, ApiError, listInvitations, rejectInvitation } from "@/lib/api";
 import { listCache } from "@/lib/listCache";
 import { Notice } from "./Notice";
+import { toast } from "./Toaster";
 import { HomeSidebar } from "./HomeSidebar";
 
 const OFFLINE = "offline";
@@ -42,6 +43,7 @@ export function InvitationList() {
       answered.current.add(inv.docId);
       setItems((all) => all?.filter((i) => i.docId !== inv.docId) ?? null);
       if (accept) setJoined(inv);
+      else toast("Invitation declined.");
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
         setItems((all) => all?.filter((i) => i.docId !== inv.docId) ?? null);

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { colorForUser, initials, type MemberInfo } from "@collab/shared";
 import { addMember, ApiError, cancelInvitation, listMembers, listSentInvitations, removeMember, updateMemberRole } from "@/lib/api";
 
+import { toast } from "./Toaster";
+
 type Role = "editor" | "viewer";
 
 export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => void }) {
@@ -28,11 +30,12 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
     refresh();
   }, [refresh]);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, done: string) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
+      toast(done);
       refresh();
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "";
@@ -57,6 +60,7 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
     try {
       await send();
       removing.current.delete(person.userId);
+      toast(invited ? `Invitation for ${person.name} cancelled.` : `${person.name} removed.`);
     } catch {
       removing.current.delete(person.userId);
       setList((list) => (list.some((x) => x.userId === person.userId) ? list : [...list, person]));
@@ -73,7 +77,7 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
         onSubmit={(e) => {
           e.preventDefault();
           if (!email.trim()) return;
-          void run(async () => { await addMember(docId, email.trim(), role); setEmail(""); });
+          void run(async () => { await addMember(docId, email.trim(), role); setEmail(""); }, "Invite sent.");
         }}
       >
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email of an existing account" aria-label="Email" required />
@@ -96,7 +100,7 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
             ) : (
               <>
                 <select value={m.role} disabled={busy} aria-label={`Role for ${m.name}`}
-                  onChange={(e) => void run(() => updateMemberRole(docId, m.userId, e.target.value as Role))}>
+                  onChange={(e) => void run(() => updateMemberRole(docId, m.userId, e.target.value as Role), `${m.name}’s role updated.`)}>
                   <option value="editor">Can edit</option>
                   <option value="viewer">Can view</option>
                 </select>

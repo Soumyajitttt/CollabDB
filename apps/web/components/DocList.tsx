@@ -13,6 +13,7 @@ import { forgetDoc, loadList, saveList, tablesOnDevice } from "@/lib/localData";
 import { TableListSkeleton } from "./Skeletons";
 import { DeleteDialog } from "./DeleteDialog";
 import { Notice } from "./Notice";
+import { toast } from "./Toaster";
 import { HomeSidebar } from "./HomeSidebar";
 
 type Item = Pick<DocSummary, "id" | "name" | "role">;
@@ -147,6 +148,7 @@ export function DocList() {
       // Keep the offline list current, or a table made just before the network drops is missing from it.
       if (userId) saveList(browserKV, userId, [doc, ...(docs ?? [])]);
       setName("");
+      toast(`“${doc.name}” created.`);
       setError(null);
     } catch {
       setError("Could not create the document. You need to be online to create one.");
@@ -167,6 +169,7 @@ export function DocList() {
     setDocs((list) => list?.filter((d) => d.id !== id) ?? list);
     void deleteDocument(id).then(
       () => {
+        toast(`“${doc.name}” deleted.`);
         // Local data is dropped only once the server has really deleted the table.
         if (!userId) return;
         const saved = loadList(browserKV, userId);

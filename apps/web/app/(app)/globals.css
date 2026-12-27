@@ -559,3 +559,11 @@ button.row-action:hover:not(:disabled), button.row-action:focus-visible { color:
 .home-table li > .notice { order: 1; flex-basis: 100%; margin-bottom: 8px; }
 /* skeleton avatars sit on an opaque base, so overlapping circles stay distinct */
 .home .doccard .avatar.skel { background: #262626; }
+
+/* Short confirmations, bottom centre. A popover, so it also shows above open dialogs. */
+.toast {
+  position: fixed; inset: auto 0 calc(20px + env(safe-area-inset-bottom, 0px)); margin: 0 auto;
+  width: fit-content; max-width: calc(100vw - 32px); padding: 10px 16px;
+  background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+  font-size: 14px; overflow-wrap: anywhere; pointer-events: none;
+}

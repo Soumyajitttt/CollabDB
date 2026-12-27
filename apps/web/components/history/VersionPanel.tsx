@@ -8,6 +8,7 @@ import type { RestorePreview, RestoreResult, VersionInfo } from "@collab/shared"
 import { deleteVersion, listVersions, previewRestore, restoreVersion, saveVersion } from "@/lib/api";
 import { timeAgo } from "@/lib/activityText";
 import { DeleteDialog } from "../DeleteDialog";
+import { toast } from "../Toaster";
 import { RestoreDialog } from "./RestoreDialog";
 
 // Backups made by a restore are labelled after what was restored, which nests on every restore. Show the innermost name once.
@@ -39,7 +40,7 @@ export function VersionPanel({ docId, canWrite, canDelete, othersOnline }: { doc
     setMessage(null);
     try {
       const r = await fn();
-      if (done) setMessage(done(r));
+      if (done) toast(done(r));
       refresh();
     } catch {
       setMessage("That did not work. Are you online?");
@@ -103,7 +104,7 @@ export function VersionPanel({ docId, canWrite, canDelete, othersOnline }: { doc
         <DeleteDialog
           title="Delete this version?"
           message={`“${deleting.label}” will be removed for everyone. The table itself does not change. This cannot be undone.`}
-          onConfirm={async () => { await deleteVersion(docId, deleting.id); setMessage("Version deleted."); refresh(); }}
+          onConfirm={async () => { await deleteVersion(docId, deleting.id); toast("Version deleted."); refresh(); }}
           onClose={() => setDeleting(null)}
         />
       )}
