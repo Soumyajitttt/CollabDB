@@ -566,4 +566,8 @@ button.row-action:hover:not(:disabled), button.row-action:focus-visible { color:
   width: fit-content; max-width: calc(100vw - 32px); padding: 10px 16px;
   background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
   font-size: 14px; overflow-wrap: anywhere; pointer-events: none;
+  opacity: 0; translate: 0 8px;
+  transition: opacity .25s ease, translate .25s ease, overlay .25s allow-discrete, display .25s allow-discrete;
 }
+.toast:popover-open { opacity: 1; translate: 0 0; }
+@starting-style { .toast:popover-open { opacity: 0; translate: 0 8px; } }

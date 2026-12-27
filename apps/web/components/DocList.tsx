@@ -167,9 +167,9 @@ export function DocList() {
     setError(null);
     removed.current.add(id);
     setDocs((list) => list?.filter((d) => d.id !== id) ?? list);
+    toast(`“${doc.name}” deleted.`);
     void deleteDocument(id).then(
       () => {
-        toast(`“${doc.name}” deleted.`);
         // Local data is dropped only once the server has really deleted the table.
         if (!userId) return;
         const saved = loadList(browserKV, userId);
@@ -183,6 +183,7 @@ export function DocList() {
           return [...list.slice(0, index), doc, ...list.slice(index)];
         });
         setError(`Could not delete “${doc.name}”. It has been put back.`);
+        toast(`Could not delete “${doc.name}”.`);
       },
     );
   }

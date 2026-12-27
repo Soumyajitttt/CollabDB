@@ -57,16 +57,38 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
     setError(null);
     removing.current.add(person.userId);
     setList((list) => list.filter((x) => x.userId !== person.userId));
+    toast(invited ? `Invitation for ${person.name} cancelled.` : `${person.name} removed.`);
     try {
       await send();
       removing.current.delete(person.userId);
-      toast(invited ? `Invitation for ${person.name} cancelled.` : `${person.name} removed.`);
     } catch {
       removing.current.delete(person.userId);
       setList((list) => (list.some((x) => x.userId === person.userId) ? list : [...list, person]));
-      setError(invited ? `Could not cancel the invitation for ${person.name}.` : `Could not remove ${person.name}. They still have access.`);
+      const failed = invited ? `Could not cancel the invitation for ${person.name}.` : `Could not remove ${person.name}. They still have access.`;
+      setError(failed);
+      toast(failed);
     }
     refresh(); // the server has the final say
+  };
+
+  /** Optimistic role change: the dropdown and the toast update at once. */
+  const changeRole = async (person: MemberInfo, next: Role) => {
+    const setTo = (value: MemberInfo["role"]) =>
+      setMembers((list) => list && list.map((x) => (x.userId === person.userId ? { ...x, role: value } : x)));
+    setError(null);
+    setTo(next);
+    toast(`${person.name}’s role updated.`);
+    setBusy(true); // one role change at a time, so two requests cannot land out of order
+    try {
+      await updateMemberRole(docId, person.userId, next);
+    } catch {
+      setTo(person.role);
+      const failed = `Could not change ${person.name}’s role.`;
+      setError(failed);
+      toast(failed);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -100,7 +122,7 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
             ) : (
               <>
                 <select value={m.role} disabled={busy} aria-label={`Role for ${m.name}`}
-                  onChange={(e) => void run(() => updateMemberRole(docId, m.userId, e.target.value as Role), `${m.name}’s role updated.`)}>
+                  onChange={(e) => void changeRole(m, e.target.value as Role)}>
                   <option value="editor">Can edit</option>
                   <option value="viewer">Can view</option>
                 </select>
