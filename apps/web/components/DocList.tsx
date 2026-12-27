@@ -74,32 +74,50 @@ export function DocList() {
   useEffect(() => {
     if (!userId) return;
     let alive = true;
+    let attempt = 0; // only the newest load may change the screen
     const cached = listCache(userId).docs;
     if (cached) setDocs((d) => d ?? cached);
-    listDocs()
-      .then((d) => {
-        if (!alive) return;
-        const fresh = d.filter((x) => !removed.current.has(x.id));
-        setDocs(fresh);
-        setSavedAt(null);
-        setError(null);
-        saveList(browserKV, userId, fresh); // id, name and role only
-      })
-      .catch(async () => {
-        if (!alive) return;
-        // Server or database unreachable: fall back to the last list saved for THIS user on this device.
-        const cached = loadList(browserKV, userId);
-        if (cached) {
-          const here = await tablesOnDevice(browserKV, browserIDB, userId);
-          if (!alive) return;
-          setOnDevice(here);
-          setDocs(cached.docs);
-          setSavedAt(cached.savedAt);
-        } else {
-          setError("Could not load your documents. Is the server running?");
-        }
-      });
-    return () => { alive = false; };
+
+    // The list last saved for THIS user on this device.
+    const showSaved = async (mine: number) => {
+      const saved = loadList(browserKV, userId);
+      if (!saved) {
+        if (alive && mine === attempt) setError("Could not load your documents. Is the server running?");
+        return;
+      }
+      if (alive && mine === attempt) { setDocs(saved.docs); setSavedAt(saved.savedAt); setError(null); }
+      const here = await tablesOnDevice(browserKV, browserIDB, userId);
+      if (alive && mine === attempt) setOnDevice(here);
+    };
+
+    const load = () => {
+      const mine = ++attempt;
+      if (!navigator.onLine) return void showSaved(mine);
+      // A dead connection can leave a request hanging for minutes, so don't wait for it to fail.
+      const slow = setTimeout(() => { if (loadList(browserKV, userId)) void showSaved(mine); }, 3000);
+      listDocs()
+        .then((d) => {
+          if (!alive || mine !== attempt) return;
+          attempt++; // a still-running showSaved must not overwrite the fresh list
+          const fresh = d.filter((x) => !removed.current.has(x.id));
+          setDocs(fresh);
+          setSavedAt(null);
+          setError(null);
+          saveList(browserKV, userId, fresh); // id, name and role only
+        })
+        .catch(() => void showSaved(mine))
+        .finally(() => clearTimeout(slow));
+    };
+
+    const goneOffline = () => void showSaved(++attempt);
+    load();
+    window.addEventListener("offline", goneOffline);
+    window.addEventListener("online", load);
+    return () => {
+      alive = false;
+      window.removeEventListener("offline", goneOffline);
+      window.removeEventListener("online", load);
+    };
   }, [userId]);
 
   async function create(e: React.FormEvent) {

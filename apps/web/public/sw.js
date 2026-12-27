@@ -25,7 +25,9 @@ self.addEventListener("fetch", (e) => {
       if (hit) return hit;
     }
     try {
-      const res = await fetch(req);
+      // With a saved copy to fall back on, give a dead connection only 3 seconds.
+      const limit = !isStatic && (await saved()) ? { signal: AbortSignal.timeout(3000) } : undefined;
+      const res = await fetch(req, limit);
       if (res.ok && !res.redirected) await cache.put(key, res.clone()).catch(() => {});
       return res;
     } catch (err) {
