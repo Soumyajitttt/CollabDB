@@ -25,7 +25,6 @@ export function SignOutDialog({ userId, onClose }: { userId: string; onClose: ()
     setBusy(true);
     setPersonalDevice(browserKV, personal); // remember what kind of device this is
     if (mode === "remove") await wipeUserData(browserKV, browserIDB, userId);
-    await globalThis.caches?.delete("collab-shell-v1"); // saved pages and session
     await signOut({ callbackUrl: "/login" });
   };
 
