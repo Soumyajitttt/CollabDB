@@ -108,6 +108,8 @@ export function DocList() {
     try {
       const doc = await createDocument(name.trim());
       setDocs((d) => [doc, ...(d ?? [])]);
+      // Keep the offline list current, or a table made just before the network drops is missing from it.
+      if (userId) saveList(browserKV, userId, [doc, ...(docs ?? [])]);
       setName("");
       setError(null);
     } catch {
