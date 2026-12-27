@@ -16,10 +16,19 @@ export function OfflineShell() {
       // Files fetched before the worker took control, plus this page's HTML (client-side navigation skips it).
       const files = performance.getEntriesByType("resource").map((r) => r.name)
         .filter((u) => u.startsWith(location.origin + "/_next/static/"));
-      await Promise.all([path, "/api/auth/session", ...files].map(async (u) => {
-        const res = await fetch(u);
-        if (res.ok && !res.redirected) await cache.put(u, res);
-      }));
+      const save = async (url: string, key = url, init?: RequestInit) => {
+        const res = await fetch(url, init);
+        if (res.ok && !res.redirected) await cache.put(key, res);
+      };
+      // "/" is where the back button goes, even if this tab was opened straight on a table.
+      const pages = [...new Set(["/", path])];
+      await Promise.all([
+        ...pages.map((p) => save(p)),
+        // Client-side navigation asks for this form. Without it offline, Next falls back to a full page load.
+        ...pages.map((p) => save(p, p + "?__rsc", { headers: { RSC: "1" } })),
+        save("/api/auth/session"),
+        ...files.map((u) => save(u)),
+      ]);
     })().catch(() => {}); // offline or storage blocked: the app still works while the tab stays open
   }, [path]);
 
