@@ -15,10 +15,12 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const removing = useRef(new Set<string>()); // hidden while their removal is still in flight
+
   const refresh = useCallback(() => {
-    listMembers(docId).then(setMembers).catch(() => setError("Could not load the member list."));
+    listMembers(docId).then((m) => setMembers(m.filter((x) => !removing.current.has(x.userId)))).catch(() => setError("Could not load the member list."));
     // Only the owner may read these; for everyone else the list stays empty.
-    listSentInvitations(docId).then(setPending).catch(() => setPending([]));
+    listSentInvitations(docId).then((p) => setPending(p.filter((x) => !removing.current.has(x.userId)))).catch(() => setPending([]));
   }, [docId]);
 
   useEffect(() => {
@@ -43,6 +45,24 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Optimistic removal of a member or invitation. On failure the person reappears with a clear warning. */
+  const drop = async (person: MemberInfo, send: () => Promise<unknown>, invited: boolean) => {
+    const setList = (change: (list: MemberInfo[]) => MemberInfo[]) =>
+      invited ? setPending(change) : setMembers((m) => m && change(m));
+    setError(null);
+    removing.current.add(person.userId);
+    setList((list) => list.filter((x) => x.userId !== person.userId));
+    try {
+      await send();
+      removing.current.delete(person.userId);
+    } catch {
+      removing.current.delete(person.userId);
+      setList((list) => (list.some((x) => x.userId === person.userId) ? list : [...list, person]));
+      setError(invited ? `Could not cancel the invitation for ${person.name}.` : `Could not remove ${person.name}. They still have access.`);
+    }
+    refresh(); // the server has the final say
   };
 
   return (
@@ -80,7 +100,7 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
                   <option value="editor">Can edit</option>
                   <option value="viewer">Can view</option>
                 </select>
-                <button className="btn ghost" disabled={busy} onClick={() => void run(() => removeMember(docId, m.userId))}>Remove</button>
+                <button className="btn ghost" disabled={busy} onClick={() => void drop(m, () => removeMember(docId, m.userId), false)}>Remove</button>
               </>
             )}
           </li>
@@ -93,7 +113,7 @@ export function ShareDialog({ docId, onClose }: { docId: string; onClose: () => 
               <span className="avatar" style={{ background: colorForUser(p.userId) }} aria-hidden>{initials(p.name)}</span>
               <span className="member-name">{p.name}<span className="muted small"> {p.email}</span></span>
               <span className="pill">{p.role}, pending</span>
-              <button className="btn ghost" disabled={busy} onClick={() => void run(() => cancelInvitation(docId, p.userId))}>Cancel</button>
+              <button className="btn ghost" disabled={busy} onClick={() => void drop(p, () => cancelInvitation(docId, p.userId), true)}>Cancel</button>
             </li>
           ))}
         </ul>

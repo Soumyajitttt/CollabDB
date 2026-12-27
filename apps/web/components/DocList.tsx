@@ -156,15 +156,32 @@ export function DocList() {
     }
   }
 
+  // Optimistic: the row goes at once and comes back if the server refuses. Not async work for the
+  // dialog to wait on, so it closes immediately.
   async function remove(id: string) {
-    await deleteDocument(id);
+    const index = docs?.findIndex((d) => d.id === id) ?? -1;
+    const doc = docs?.[index];
+    if (!doc) return;
+    setError(null);
     removed.current.add(id);
-    const left = (docs ?? []).filter((d) => d.id !== id);
-    setDocs(left);
-    if (userId) {
-      saveList(browserKV, userId, left);
-      void forgetDoc(browserKV, browserIDB, userId, id);
-    }
+    setDocs((list) => list?.filter((d) => d.id !== id) ?? list);
+    void deleteDocument(id).then(
+      () => {
+        // Local data is dropped only once the server has really deleted the table.
+        if (!userId) return;
+        const saved = loadList(browserKV, userId);
+        if (saved) saveList(browserKV, userId, saved.docs.filter((d) => d.id !== id));
+        void forgetDoc(browserKV, browserIDB, userId, id);
+      },
+      () => {
+        removed.current.delete(id);
+        setDocs((list) => {
+          if (!list || list.some((d) => d.id === id)) return list;
+          return [...list.slice(0, index), doc, ...list.slice(index)];
+        });
+        setError(`Could not delete “${doc.name}”. It has been put back.`);
+      },
+    );
   }
 
   const shown = docs?.filter((d) => d.name.toLowerCase().includes(query.trim().toLowerCase()));
