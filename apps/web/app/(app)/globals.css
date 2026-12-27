@@ -338,8 +338,6 @@ button.doccard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 /* skeleton loaders */
 .skel { display: inline-block; height: 12px; background: #ffffff14; animation: skel 1.2s ease-in-out infinite alternate; }
 @keyframes skel { to { opacity: .4; } }
-.skel-item { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 14px; border-top: 1px solid var(--line); }
-.skel-end { margin-left: auto; }
 .skel-grid { flex: 1; min-width: 0; overflow: hidden; }
 .skel-tools { display: flex; justify-content: flex-end; align-items: center; gap: 12px; height: 45px; padding: 0 12px; border-bottom: 1px solid var(--line); }
 .skel-row { display: grid; grid-template-columns: 64px repeat(4, 180px); align-items: center; height: 36px; border-bottom: 1px solid var(--line); }
@@ -433,7 +431,6 @@ body:has(.home) { background: #0e0e0e; }
 .home .doccard:hover::before, .home .doccard:focus-visible::before { background: #ff8a2a; }
 /* role as plain text instead of a boxed tag */
 .home .doccard .pill { border: 0; background: transparent; padding-inline: 0; }
-.home .skel-item { border-top: 0; }
 .home-note { border-top: 0; }
 .home .skel, .home .banner { border-radius: 8px; }
 
@@ -560,3 +557,5 @@ button.row-action:hover:not(:disabled), button.row-action:focus-visible { color:
 .notice-text span { color: var(--muted); font-size: 13px; }
 .home .notice a.btn { text-decoration: none; }
 .home-table li > .notice { order: 1; flex-basis: 100%; margin-bottom: 8px; }
+/* skeleton avatars sit on an opaque base, so overlapping circles stay distinct */
+.home .doccard .avatar.skel { background: #262626; }

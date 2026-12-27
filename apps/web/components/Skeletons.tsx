@@ -4,15 +4,25 @@ import { ArrowUturnLeftIcon, ArrowUturnRightIcon, BarsArrowDownIcon, PlusIcon } 
 const Bar = ({ w }: { w: number | string }) => <span className="skel" style={{ width: w }} aria-hidden />;
 
 export function TableListSkeleton() {
+  // Same classes as a real row (DocList), so the columns line up.
   return (
     <div role="status" aria-label="Loading tables">
-      {[180, 130, 220, 160, 110].map((w) => (
-        <div key={w} className="skel-item">
-          <Bar w={16} />
-          <Bar w={w} />
-          <span className="skel-end"><Bar w={44} /></span>
-        </div>
-      ))}
+      <ul aria-hidden>
+        {[120, 90, 150].map((w) => (
+          <li key={w}>
+            <div className="doccard">
+              <span className="doccard-name"><Bar w={w} /></span>
+              <span className="doccard-members">
+                <span className="avatar skel" />
+                <span className="avatar skel" />
+                <span className="avatar skel" />
+              </span>
+              <span><Bar w={44} /></span>
+            </div>
+            <span className="row-action" />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
