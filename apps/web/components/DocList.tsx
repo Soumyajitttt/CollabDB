@@ -8,6 +8,7 @@ import { colorForUser, initials, type DocSummary, type MemberInfo } from "@colla
 import { createDocument, deleteDocument, listDocs, listMembers } from "@/lib/api";
 import { browserIDB, browserKV } from "@/lib/browserStorage";
 import { listCache } from "@/lib/listCache";
+import { savePages } from "./OfflineShell";
 import { forgetDoc, loadList, saveList, tablesOnDevice } from "@/lib/localData";
 import { TableListSkeleton } from "./Skeletons";
 import { DeleteDialog } from "./DeleteDialog";
@@ -74,32 +75,61 @@ export function DocList() {
   useEffect(() => {
     if (!userId) return;
     let alive = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0; // only the newest load may change the screen
     const cached = listCache(userId).docs;
     if (cached) setDocs((d) => d ?? cached);
-    listDocs()
-      .then((d) => {
-        if (!alive) return;
-        const fresh = d.filter((x) => !removed.current.has(x.id));
-        setDocs(fresh);
-        setSavedAt(null);
-        setError(null);
-        saveList(browserKV, userId, fresh); // id, name and role only
-      })
-      .catch(async () => {
-        if (!alive) return;
-        // Server or database unreachable: fall back to the last list saved for THIS user on this device.
-        const cached = loadList(browserKV, userId);
-        if (cached) {
-          const here = await tablesOnDevice(browserKV, browserIDB, userId);
-          if (!alive) return;
-          setOnDevice(here);
-          setDocs(cached.docs);
-          setSavedAt(cached.savedAt);
-        } else {
-          setError("Could not load your documents. Is the server running?");
-        }
-      });
-    return () => { alive = false; };
+
+    // The list last saved for THIS user on this device.
+    const showSaved = async (mine: number) => {
+      const saved = loadList(browserKV, userId);
+      if (!saved) {
+        if (alive && mine === attempt) setError("Could not load your documents. Is the server running?");
+        return;
+      }
+      if (alive && mine === attempt) { setDocs(saved.docs); setSavedAt(saved.savedAt); setError(null); }
+      const here = await tablesOnDevice(browserKV, browserIDB, userId);
+      if (alive && mine === attempt) setOnDevice(here);
+    };
+
+    const load = () => {
+      clearTimeout(retry);
+      const mine = ++attempt;
+      if (!navigator.onLine) return void showSaved(mine);
+      // A dead connection can leave a request hanging for minutes, so don't wait for it to fail.
+      const slow = setTimeout(() => { if (loadList(browserKV, userId)) void showSaved(mine); }, 3000);
+      listDocs()
+        .then((d) => {
+          if (!alive || mine !== attempt) return;
+          attempt++; // a still-running showSaved must not overwrite the fresh list
+          const fresh = d.filter((x) => !removed.current.has(x.id));
+          setDocs(fresh);
+          setSavedAt(null);
+          setError(null);
+          saveList(browserKV, userId, fresh); // id, name and role only
+          // Tables whose data is on this device also need their page, or opening them offline hangs.
+          void tablesOnDevice(browserKV, browserIDB, userId)
+            .then((here) => savePages(fresh.filter((x) => here?.has(x.id)).map((x) => `/doc/${x.id}`)))
+            .catch(() => {});
+        })
+        .catch(() => {
+          void showSaved(mine);
+          // A sleeping server can take a minute to wake, so keep trying while the browser says we're online.
+          if (alive && navigator.onLine) retry = setTimeout(load, 15_000);
+        })
+        .finally(() => clearTimeout(slow));
+    };
+
+    const goneOffline = () => void showSaved(++attempt);
+    load();
+    window.addEventListener("offline", goneOffline);
+    window.addEventListener("online", load);
+    return () => {
+      alive = false;
+      clearTimeout(retry);
+      window.removeEventListener("offline", goneOffline);
+      window.removeEventListener("online", load);
+    };
   }, [userId]);
 
   async function create(e: React.FormEvent) {
@@ -108,6 +138,8 @@ export function DocList() {
     try {
       const doc = await createDocument(name.trim());
       setDocs((d) => [doc, ...(d ?? [])]);
+      // Keep the offline list current, or a table made just before the network drops is missing from it.
+      if (userId) saveList(browserKV, userId, [doc, ...(docs ?? [])]);
       setName("");
       setError(null);
     } catch {

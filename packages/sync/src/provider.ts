@@ -111,7 +111,12 @@ export class SyncProvider {
     this.awareness.on("update", this.onAwarenessUpdate);
     this.awareness.on("change", this.refreshPresence);
     this.wire();
+    // A dead network does not close a WebSocket until the heartbeat times out, so listen to the browser too.
+    if (typeof window !== "undefined") window.addEventListener("offline", this.onBrowserOffline);
   }
+
+  /** Drop the connection at once; Socket.IO's own reconnect loop brings it back. */
+  private onBrowserOffline = () => { this.socket.io?.engine?.close(); };
 
   // ---- presence ----
   subscribePresence = (fn: () => void) => {
@@ -393,6 +398,7 @@ export class SyncProvider {
     if (this.presenceTimer) clearTimeout(this.presenceTimer);
     this.awareness.destroy(); // announces "I left" if still connected
     this.destroyed = true;
+    if (typeof window !== "undefined") window.removeEventListener("offline", this.onBrowserOffline);
     this.doc.off("update", this.onLocalUpdate);
     this.clearRejoin();
     if (this.timer) clearTimeout(this.timer);
