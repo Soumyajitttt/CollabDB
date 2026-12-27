@@ -132,9 +132,15 @@ export function DocList() {
     };
   }, [userId]);
 
+  // A ref blocks a second click or Enter at once, before the disabled button has re-rendered.
+  const busy = useRef(false);
+  const [creating, setCreating] = useState(false);
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || busy.current) return;
+    busy.current = true;
+    setCreating(true);
     try {
       const doc = await createDocument(name.trim());
       setDocs((d) => [doc, ...(d ?? [])]);
@@ -144,6 +150,9 @@ export function DocList() {
       setError(null);
     } catch {
       setError("Could not create the document. You need to be online to create one.");
+    } finally {
+      busy.current = false;
+      setCreating(false);
     }
   }
 
@@ -174,7 +183,7 @@ export function DocList() {
           </label>
           <form className="newdoc" onSubmit={create}>
             <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name a new table" maxLength={100} aria-label="New table name" />
-            <button className="btn primary" disabled={!name.trim() || savedAt !== null}><PlusIcon className="icon" aria-hidden />Create table</button>
+            <button className="btn primary" disabled={creating || !name.trim() || savedAt !== null}><PlusIcon className="icon" aria-hidden />{creating ? "Creating…" : "Create table"}</button>
           </form>
         </div>
 
