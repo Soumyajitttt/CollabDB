@@ -5,7 +5,7 @@ import { outbox } from "../playwright.config";
 async function emailedCode(email: string) {
   let code = "";
   await expect.poll(() => {
-    const mails = existsSync(outbox) ? readFileSync(outbox, "utf8").trim().split("\n") : [];
+    const mails = existsSync(outbox) ? readFileSync(outbox, "utf8").split("\n").slice(0, -1) : []; // complete lines only
     code = mails.map((l) => JSON.parse(l)).findLast((m) => m.to === email)?.code ?? "";
     return code;
   }).toMatch(/^\d{6}$/);

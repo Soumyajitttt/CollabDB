@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { OtpInput } from "./OtpInput";
 
 const WAIT = 60;
 
@@ -27,11 +28,7 @@ export function CodeStep({ email, busy, error, submitLabel, onSubmit, onResend, 
   return (
     <form className="auth-card" onSubmit={(e) => { e.preventDefault(); onSubmit(new FormData(e.currentTarget)); }}>
       <p className="auth-note">Enter the 6-digit code sent to <strong>{email}</strong>. Check your spam folder too.</p>
-      <label>
-        <span className="sr-only">Code</span>
-        <input className="auth-code" name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000"
-          pattern="[0-9]{6}" required autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
-      </label>
+      <OtpInput value={code} onChange={setCode} />
       {children}
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="btn primary" disabled={busy}>{busy ? "Please wait…" : submitLabel}</button>

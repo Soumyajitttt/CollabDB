@@ -5,9 +5,13 @@ import { forgotPassword, resetPassword } from "@/lib/api";
 import { CodeStep } from "./CodeStep";
 
 /** Email first, then code and new password together. */
-export function ForgotPassword({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+export function ForgotPassword({ sent, setSent, onDone, onBack }: {
+  sent: boolean;
+  setSent: (sent: boolean) => void;
+  onDone: () => void;
+  onBack: () => void;
+}) {
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

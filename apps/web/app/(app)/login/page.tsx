@@ -8,6 +8,7 @@ import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { resendSignup, startSignup, verifySignup } from "@/lib/api";
 import { CodeStep } from "@/components/auth/CodeStep";
 import { ForgotPassword } from "@/components/auth/ForgotPassword";
+import { useCardSwap } from "@/components/auth/useCardSwap";
 
 // Free to use under the Pexels licence: https://www.pexels.com/license/
 const SLIDES = [3184663, 3184354, 3183151, 3184359].map(
@@ -47,6 +48,8 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState<{ signupId: string; email: string; password: string } | null>(null);
   const [forgot, setForgot] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const stage = useCardSwap(forgot ? (resetSent ? "reset" : "forgot") : pending ? "code" : "main");
   const [notice, setNotice] = useState<string | null>(null);
   const nameRef = useRef<HTMLLabelElement>(null);
   const shownMode = useRef(mode);
@@ -114,6 +117,7 @@ function LoginForm() {
         <div className="auth-center">
           <h1>Work on it together</h1>
           <p className="auth-sub" data-swap>{forgot ? "Reset your password." : pending ? "Verify your email." : mode === "signin" ? "Sign in to your tables." : "Create an account."}</p>
+          <div ref={stage}>
           {pending && (
             <CodeStep email={pending.email} busy={busy} error={error} submitLabel="Verify and create account"
               onSubmit={verify}
@@ -126,8 +130,10 @@ function LoginForm() {
           )}
           {forgot && (
             <ForgotPassword
-              onBack={() => setForgot(false)}
-              onDone={() => { setForgot(false); setNotice("Password changed. Sign in with the new one."); }} />
+              sent={resetSent}
+              setSent={setResetSent}
+              onBack={() => { setForgot(false); setResetSent(false); }}
+              onDone={() => { setForgot(false); setResetSent(false); setNotice("Password changed. Sign in with the new one."); }} />
           )}
           <form className="auth-card" onSubmit={submit} style={pending || forgot ? { display: "none" } : undefined}>
             {/* always rendered so it can animate; disabled while hidden so it is not required */}
@@ -157,6 +163,7 @@ function LoginForm() {
               <span className="inline-block" data-swap>{mode === "signin" ? "New here? Create an account" : "Have an account? Sign in"}</span>
             </button>
           </form>
+          </div>
         </div>
       </section>
       <Slideshow />

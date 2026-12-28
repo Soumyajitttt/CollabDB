@@ -574,8 +574,12 @@ button.row-action:hover:not(:disabled), button.row-action:focus-visible { color:
 
 /* ---- email code and password reset ---- */
 .auth .auth-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
-.auth .auth-card input.auth-code { text-align: center; font-size: 22px; letter-spacing: 10px; }
 .auth-link { padding: 2px; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
 .auth-link:hover:not(:disabled) { color: var(--ink); text-decoration: underline; }
 .auth-link:disabled { cursor: default; }
 .auth-forgot { align-self: flex-end; margin-top: -6px; }
+.otp { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.auth .auth-card .otp input { position: absolute; inset: 0; z-index: 1; height: 100%; opacity: 0; font-size: 16px; cursor: text; }
+.otp-box { display: grid; place-items: center; min-width: 0; height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); box-shadow: var(--shine); color: var(--ink); font-size: 22px; font-weight: 600; transition: border-color .15s, box-shadow .15s; }
+.otp-box.filled { border-color: #4a4a4a; }
+.otp input:focus ~ .otp-box.next { border-color: #f9731c; box-shadow: var(--shine), 0 0 0 3px rgb(249 115 22 / .3); }
