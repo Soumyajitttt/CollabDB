@@ -1,8 +1,25 @@
 "use client";
 
 import { useState } from "react";
+import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { forgotPassword, resetPassword } from "@/lib/api";
 import { CodeStep } from "./CodeStep";
+
+/** Password field with the same show/hide eye as the sign in form. */
+function NewPassword() {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="auth-password">
+      <label>
+        <span className="sr-only">New password</span>
+        <input name="password" type={show ? "text" : "password"} placeholder="New password (8 or more characters)" required minLength={8} maxLength={72} autoComplete="new-password" />
+      </label>
+      <button type="button" className="auth-eye" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}>
+        {show ? <EyeSlashIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
 
 /** Email first, then code and new password together. */
 export function ForgotPassword({ sent, setSent, onDone, onBack }: {
@@ -32,10 +49,7 @@ export function ForgotPassword({ sent, setSent, onDone, onBack }: {
         }}
         onResend={() => run(() => forgotPassword(email))}
         onBack={() => { setSent(false); setError(null); }}>
-        <label>
-          <span className="sr-only">New password</span>
-          <input name="password" type="password" placeholder="New password (8 or more characters)" required minLength={8} maxLength={72} autoComplete="new-password" />
-        </label>
+        <NewPassword />
       </CodeStep>
     );
   }
