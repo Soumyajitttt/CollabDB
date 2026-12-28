@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signAccessToken } from "@collab/shared";
 import type { RunningServer } from "../src/server";
-import { SECRET, dbAvailable, start, uniqueEmail } from "./helpers";
+import { SECRET, dbAvailable, signUp, start, uniqueEmail } from "./helpers";
 
 const available = await dbAvailable();
 
@@ -19,7 +19,7 @@ describe.skipIf(!available)("auth and docs REST", () => {
 
   it("registers, rejects duplicates, validates input", async () => {
     const email = uniqueEmail();
-    const a = await post("/auth/register", { email, password: "password123", name: "Ann" });
+    const a = await signUp(server, { email, password: "password123", name: "Ann" });
     expect(a.status).toBe(201);
     const body = await a.json();
     expect(body.user.email).toBe(email);
@@ -30,7 +30,7 @@ describe.skipIf(!available)("auth and docs REST", () => {
 
   it("logs in with the right password only (same error for unknown email)", async () => {
     const email = uniqueEmail();
-    await post("/auth/register", { email, password: "password123", name: "Bob" });
+    await signUp(server, { email, password: "password123", name: "Bob" });
     const ok = await post("/auth/login", { email: email.toUpperCase(), password: "password123" });
     expect(ok.status).toBe(200);
     expect((await ok.json()).user.name).toBe("Bob");
@@ -43,14 +43,14 @@ describe.skipIf(!available)("auth and docs REST", () => {
 
   it("stores passwords hashed", async () => {
     const email = uniqueEmail();
-    await post("/auth/register", { email, password: "password123", name: "C" });
+    await signUp(server, { email, password: "password123", name: "C" });
     const { rows } = await server.pool.query("SELECT password_hash FROM users WHERE email = $1", [email]);
     expect(rows[0].password_hash).toMatch(/^\$2[aby]\$/);
     expect(rows[0].password_hash).not.toContain("password123");
   });
 
   it("protects /docs and scopes it to the caller", async () => {
-    const reg = async (n: string) => (await (await post("/auth/register", { email: uniqueEmail(), password: "password123", name: n })).json()).user.id as string;
+    const reg = async (n: string) => (await (await signUp(server, { email: uniqueEmail(), password: "password123", name: n })).json()).user.id as string;
     const [u1, u2] = [await reg("U1"), await reg("U2")];
     const [t1, t2] = [await signAccessToken(SECRET, { sub: u1 }), await signAccessToken(SECRET, { sub: u2 })];
 

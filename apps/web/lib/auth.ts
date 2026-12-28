@@ -24,8 +24,8 @@ export const authOptions: NextAuthOptions = {
             cache: "no-store",
           });
           if (!res.ok) return null;
-          const { user } = (await res.json()) as { user: { id: string; email: string; name: string } };
-          return { id: user.id, email: user.email, name: user.name };
+          const { user, authAt } = (await res.json()) as { user: { id: string; email: string; name: string }; authAt: number };
+          return { id: user.id, email: user.email, name: user.name, authAt };
         } catch {
           return null; // server unreachable: treated as a failed sign-in
         }
@@ -34,11 +34,17 @@ export const authOptions: NextAuthOptions = {
   ],
   callbacks: {
     jwt({ token, user }) {
-      if (user) token.uid = user.id;
+      if (user) {
+        token.uid = user.id;
+        token.authAt = (user as { authAt?: number }).authAt;
+      }
       return token;
     },
     session({ session, token }) {
-      if (session.user && token.uid) session.user.id = token.uid;
+      if (session.user && token.uid) {
+        session.user.id = token.uid;
+        session.user.authAt = token.authAt as number | undefined;
+      }
       return session;
     },
   },

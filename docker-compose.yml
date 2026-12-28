@@ -1,4 +1,36 @@
+# npm run db:up   -> only Postgres and Redis, for development
+# docker compose up --build -> the whole app on http://localhost:3000 (local use only)
 services:
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  server:
+    build: { context: ., dockerfile: apps/server/Dockerfile }
+    ports: ["127.0.0.1:4000:4000"]
+    environment:
+      DATABASE_URL: postgres://collab:collab@db:5432/collabdb
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-local-docker-only-secret-change-me-0123}
+      WEB_ORIGIN: http://localhost:3000
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      NEXTAUTH_URL: http://localhost:3000
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-local-docker-only-nextauth-secret-0123}
+      JWT_SECRET: ${JWT_SECRET:-local-docker-only-secret-change-me-0123}
+      AUTH_SERVER_URL: http://server:4000
+    depends_on: [server]
   db:
     image: postgres:16
     environment:

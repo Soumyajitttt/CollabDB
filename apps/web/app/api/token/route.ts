@@ -19,6 +19,7 @@ export async function GET() {
     sub: session.user.id,
     email: session.user.email ?? undefined,
     name: session.user.name ?? undefined,
+    authAt: session.user.authAt,
   });
   return NextResponse.json({ token }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -1,15 +1,19 @@
+import { randomUUID } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import type { Pool } from "pg";
 import { ZodError } from "zod";
 import {
   ActivityItem, ActivityQuery, AddMemberBody, CreateDocBody, DocIdParam, DocSummary, LoginBody, MemberInfo, PublicUser,
-  InvitationInfo, RegisterBody, RestoreBody, SaveVersionBody, UpdateMemberBody, VersionIdParam, verifyAccessToken,
+  ForgotPasswordBody, InvitationInfo, RegisterBody, ResendSignupBody, ResetPasswordBody, VerifySignupBody, RestoreBody, SaveVersionBody, UpdateMemberBody, VersionIdParam, verifyAccessToken,
 } from "@collab/shared";
 import type { DocManager } from "../docs/DocManager";
 import { listVersions, previewVersion, restoreVersion, saveVersion, deleteVersion } from "../docs/versions";
 import type { Config } from "../config";
 import { RateLimiter } from "../rateLimiter";
 import { checkPassword, hashPassword } from "./password";
+import { hashCode, mayMail, newCode, putCode, takeCode } from "./otp";
+import type { Mailer } from "../mailer";
+import type { Store } from "../store";
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -22,7 +26,19 @@ const wrap =
   (req: Request, res: Response, next: NextFunction) =>
     fn(req, res).catch(next);
 
-export function authRouter(pool: Pool, config: Config): Router {
+export interface AuthDeps {
+  store: Store;
+  mailer: Mailer;
+  log: (m: string) => void;
+  /** Cuts the live connections of someone who just reset their password. */
+  onPasswordReset: (userId: string) => Promise<void>;
+}
+
+interface PendingSignup { email: string; name: string; hash: string; otp: string }
+const SIGNUP_TTL = 600;
+const RESET_TTL = 300;
+
+export function authRouter(pool: Pool, config: Config, { store, mailer, log, onPasswordReset }: AuthDeps): Router {
   const r = Router();
   const limiter = new RateLimiter(config.AUTH_RATE_BURST, config.AUTH_RATE_PER_SEC);
 
@@ -31,13 +47,55 @@ export function authRouter(pool: Pool, config: Config): Router {
     next();
   });
 
+  const emailTaken = async (email: string) => !!(await pool.query("SELECT 1 FROM users WHERE email = $1", [email])).rowCount;
+
+  /** Stores the signup with a new code and mails it. False if the mail could not be sent. */
+  const sendSignupCode = async (signupId: string, p: Omit<PendingSignup, "otp">) => {
+    const code = newCode();
+    await putCode(store, `signup:${signupId}`, { ...p, otp: hashCode(config.JWT_SECRET, code) }, SIGNUP_TTL);
+    try {
+      await mailer({ to: p.email, subject: "Verify your CollabDB account", code, minutes: SIGNUP_TTL / 60 });
+      return true;
+    } catch (e) {
+      log((e as Error).message);
+      await store.del(`otp:cool:${p.email}`); // let them try again straight away
+      return false;
+    }
+  };
+
+  /** Step 1: nothing goes into Postgres until the email address is proven. */
   r.post("/register", wrap(async (req, res) => {
     const body = RegisterBody.parse(req.body);
+    if (await emailTaken(body.email)) return void res.status(409).json({ error: "EMAIL_TAKEN" });
+    if (!(await mayMail(store, body.email, config.OTP_COOLDOWN_SEC))) return void res.status(429).json({ error: "COOLDOWN" });
+    const signupId = randomUUID();
     const hash = await hashPassword(body.password, config.BCRYPT_COST);
+    if (!(await sendSignupCode(signupId, { email: body.email, name: body.name, hash }))) {
+      return void res.status(502).json({ error: "MAIL_FAILED" });
+    }
+    res.status(202).json({ signupId });
+  }));
+
+  r.post("/register/resend", wrap(async (req, res) => {
+    const { signupId } = ResendSignupBody.parse(req.body);
+    const raw = await store.get(`signup:${signupId}`);
+    if (!raw) return void res.status(410).json({ error: "CODE_EXPIRED" });
+    const pending = JSON.parse(raw) as PendingSignup;
+    if (!(await mayMail(store, pending.email, config.OTP_COOLDOWN_SEC))) return void res.status(429).json({ error: "COOLDOWN" });
+    if (!(await sendSignupCode(signupId, pending))) return void res.status(502).json({ error: "MAIL_FAILED" });
+    res.json({ ok: true });
+  }));
+
+  /** Step 2: the right code creates the account. */
+  r.post("/register/verify", wrap(async (req, res) => {
+    const { signupId, code } = VerifySignupBody.parse(req.body);
+    const result = await takeCode<PendingSignup>(store, `signup:${signupId}`, config.JWT_SECRET, code, SIGNUP_TTL);
+    if (!result.ok) return void res.status(400).json({ error: result.error });
+    const p = result.record;
     try {
       const { rows } = await pool.query<PublicUser>(
         "INSERT INTO users (email, password_hash, name) VALUES ($1, $2, $3) RETURNING id, email, name",
-        [body.email, hash, body.name],
+        [p.email, p.hash, p.name],
       );
       res.status(201).json({ user: rows[0] });
     } catch (e) {
@@ -46,33 +104,79 @@ export function authRouter(pool: Pool, config: Config): Router {
     }
   }));
 
+  /** The answer is the same whether or not the account exists. */
+  r.post("/forgot", wrap(async (req, res) => {
+    const { email } = ForgotPasswordBody.parse(req.body);
+    if (!(await mayMail(store, email, config.OTP_COOLDOWN_SEC))) return void res.status(429).json({ error: "COOLDOWN" });
+    const code = newCode();
+    // Stored for unknown addresses too, so later wrong guesses also look the same.
+    await putCode(store, `reset:${email}`, { otp: hashCode(config.JWT_SECRET, code) }, RESET_TTL);
+    if (await emailTaken(email)) {
+      // Not awaited: the response time must not show whether a mail was sent.
+      void mailer({ to: email, subject: "Reset your CollabDB password", code, minutes: RESET_TTL / 60 })
+        .catch((e: Error) => log(e.message));
+    }
+    res.json({ ok: true });
+  }));
+
+  r.post("/reset", wrap(async (req, res) => {
+    const body = ResetPasswordBody.parse(req.body);
+    const result = await takeCode(store, `reset:${body.email}`, config.JWT_SECRET, body.code, RESET_TTL);
+    if (!result.ok) return void res.status(400).json({ error: result.error });
+    const hash = await hashPassword(body.password, config.BCRYPT_COST);
+    const { rows } = await pool.query<{ id: string }>(
+      "UPDATE users SET password_hash = $2, password_changed_at = now() WHERE email = $1 RETURNING id",
+      [body.email, hash],
+    );
+    if (!rows[0]) return void res.status(400).json({ error: "INVALID_CODE" });
+    await onPasswordReset(rows[0].id);
+    res.json({ ok: true });
+  }));
+
   /** Checks credentials only. NextAuth turns the result into a session. */
   r.post("/login", wrap(async (req, res) => {
     const body = LoginBody.parse(req.body);
-    const { rows } = await pool.query<PublicUser & { password_hash: string }>(
-      "SELECT id, email, name, password_hash FROM users WHERE email = $1",
+    const { rows } = await pool.query<PublicUser & { password_hash: string; auth_at: number }>(
+      `SELECT id, email, name, password_hash, (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS auth_at
+         FROM users WHERE email = $1`,
       [body.email],
     );
     const u = rows[0];
     if (!(await checkPassword(body.password, u?.password_hash)) || !u) {
       return void res.status(401).json({ error: "INVALID_CREDENTIALS" });
     }
-    res.json({ user: { id: u.id, email: u.email, name: u.name } satisfies PublicUser });
+    res.json({ user: { id: u.id, email: u.email, name: u.name } satisfies PublicUser, authAt: u.auth_at });
   }));
 
   return r;
 }
 
-export function requireAuth(config: Config) {
+/** True when this login is older than the latest password reset. */
+export async function isRevoked(pool: Pool, userId: string, authAt = 0): Promise<boolean> {
+  const { rows } = await pool.query<{ at: number | null }>(
+    "SELECT (extract(epoch FROM password_changed_at) * 1000)::float8 AS at FROM users WHERE id = $1",
+    [userId],
+  );
+  return !!rows[0]?.at && authAt < rows[0].at;
+}
+
+export function requireAuth(pool: Pool, config: Config) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
     if (!m) return void res.status(401).json({ error: "UNAUTHORIZED" });
+    let claims;
     try {
-      req.userId = (await verifyAccessToken(config.JWT_SECRET, m[1]!)).sub;
-      next();
+      claims = await verifyAccessToken(config.JWT_SECRET, m[1]!);
     } catch {
-      res.status(401).json({ error: "UNAUTHORIZED" });
+      return void res.status(401).json({ error: "UNAUTHORIZED" });
     }
+    try {
+      if (await isRevoked(pool, claims.sub, claims.authAt)) return void res.status(401).json({ error: "SESSION_REVOKED" });
+    } catch (e) {
+      return next(e);
+    }
+    req.userId = claims.sub;
+    next();
   };
 }
 
@@ -91,7 +195,7 @@ export interface DocsHooks {
 export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router {
   const { onMembershipChanged, docManager, broadcastUpdate, onDocumentDeleted } = hooks;
   const r = Router();
-  r.use(requireAuth(config));
+  r.use(requireAuth(pool, config));
 
   const roleOf = async (docId: string, userId: string): Promise<Role | null> =>
     (await pool.query<{ role: Role }>("SELECT role FROM document_members WHERE doc_id = $1 AND user_id = $2", [docId, userId])).rows[0]?.role ?? null;
@@ -313,7 +417,7 @@ export function docsRouter(pool: Pool, config: Config, hooks: DocsHooks): Router
 /** The signed-in person's own invitations: list, accept, reject. */
 export function invitationsRouter(pool: Pool, config: Config, onMembershipChanged: DocsHooks["onMembershipChanged"]): Router {
   const r = Router();
-  r.use(requireAuth(config));
+  r.use(requireAuth(pool, config));
 
   r.get("/", wrap(async (req, res) => {
     const { rows } = await pool.query<InvitationInfo>(

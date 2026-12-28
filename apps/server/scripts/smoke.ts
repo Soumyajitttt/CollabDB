@@ -3,6 +3,7 @@
  *   register -> NextAuth sign-in -> /api/token -> create doc -> sync -> share -> presence
  */
 import * as Y from "yjs";
+import { register } from "./register";
 import { SyncProvider } from "@collab/sync";
 
 const SERVER = process.env.SERVER_URL ?? "http://localhost:4000";
@@ -19,10 +20,6 @@ class Jar {
   get header() { return [...this.c].map(([k, v]) => `${k}=${v}`).join("; "); }
 }
 
-async function register(email: string, password: string, name: string) {
-  const res = await fetch(`${SERVER}/auth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, name }) });
-  return res.status;
-}
 
 /** Signs in through NextAuth exactly like the browser does and returns a token getter. */
 async function signIn(email: string, password: string) {
@@ -46,8 +43,8 @@ async function signIn(email: string, password: string) {
   const emailB = `smoke-b-${stamp}@test.dev`;
   const password = "smoke-password-1";
 
-  must((await register(emailA, password, "Smoke Anna")) === 201, "register user A on the server");
-  must((await register(emailB, password, "Smoke Ben")) === 201, "register user B on the server");
+  must((await register(SERVER, { email: emailA, password, name: "Smoke Anna" })) === 201, "register user A on the server");
+  must((await register(SERVER, { email: emailB, password, name: "Smoke Ben" })) === 201, "register user B on the server");
 
   must((await fetch(`${WEB}/api/token`)).status === 401, "/api/token refuses a request without a session");
   const gated = await fetch(`${WEB}/`, { redirect: "manual" });

@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { io as ioClient } from "socket.io-client";
 import { EV } from "@collab/shared";
 import { loadConfig, type Config } from "../src/config";
+import type { Mail } from "../src/mailer";
 import { startServer, type RunningServer } from "../src/server";
 
 export const DB_URL = process.env.DATABASE_URL ?? "postgres://collab:collab@localhost:5432/collabdb";
@@ -32,7 +33,24 @@ export function testConfig(over: Record<string, string> = {}): Config {
   });
 }
 
-export const start = (over: Record<string, string> = {}): Promise<RunningServer> => startServer(testConfig(over));
+/** Every code "emailed" by a test server. */
+export const mails: Mail[] = [];
+export const lastCode = (to: string) => [...mails].reverse().find((m) => m.to === to)?.code;
+
+export const start = (over: Record<string, string> = {}): Promise<RunningServer> =>
+  startServer(testConfig({ OTP_COOLDOWN_SEC: "0", REDIS_URL: process.env.REDIS_URL ?? "", ...over }), () => {}, {
+    mailer: async (m) => void mails.push(m),
+  });
+
+/** The whole signup: ask for a code, then use it. */
+export async function signUp(server: RunningServer, input: { email: string; password: string; name: string }) {
+  const post = (path: string, body: unknown) =>
+    fetch(server.url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const first = await post("/auth/register", input);
+  if (first.status !== 202) return first;
+  const { signupId } = (await first.json()) as { signupId: string };
+  return post("/auth/register/verify", { signupId, code: lastCode(input.email.toLowerCase()) });
+}
 
 export const uniqueEmail = () => `u-${randomUUID()}@test.dev`;
 

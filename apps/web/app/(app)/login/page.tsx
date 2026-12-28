@@ -5,7 +5,9 @@ import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import gsap from "gsap";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
-import { registerUser } from "@/lib/api";
+import { resendSignup, startSignup, verifySignup } from "@/lib/api";
+import { CodeStep } from "@/components/auth/CodeStep";
+import { ForgotPassword } from "@/components/auth/ForgotPassword";
 
 // Free to use under the Pexels licence: https://www.pexels.com/license/
 const SLIDES = [3184663, 3184354, 3183151, 3184359].map(
@@ -43,6 +45,9 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [pending, setPending] = useState<{ signupId: string; email: string; password: string } | null>(null);
+  const [forgot, setForgot] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const nameRef = useRef<HTMLLabelElement>(null);
   const shownMode = useRef(mode);
 
@@ -72,13 +77,17 @@ function LoginForm() {
     setBusy(true);
     setShowPassword(false);
     setError(null);
+    setNotice(null);
     if (mode === "register") {
-      const problem = await registerUser({ email, password, name: String(f.get("name") ?? "") });
-      if (problem) {
-        setBusy(false);
-        return setError(problem);
-      }
+      const started = await startSignup({ email, password, name: String(f.get("name") ?? "") });
+      setBusy(false);
+      if (!started.signupId) return setError(started.error ?? "Could not create the account.");
+      return setPending({ signupId: started.signupId, email, password });
     }
+    await enter(email, password);
+  }
+
+  async function enter(email: string, password: string) {
     const res = await signIn("credentials", { email, password, redirect: false });
     setBusy(false);
     if (!res || res.error) return setError("Wrong email or password.");
@@ -87,14 +96,40 @@ function LoginForm() {
     router.refresh();
   }
 
+  async function verify(f: FormData) {
+    setBusy(true);
+    setError(null);
+    const { error } = await verifySignup(pending!.signupId, String(f.get("code")));
+    if (error) {
+      setBusy(false);
+      return setError(error);
+    }
+    await enter(pending!.email, pending!.password);
+  }
+
   return (
     <main className="auth">
       <section className="auth-side">
         <span className="brand">CollabDB</span>
         <div className="auth-center">
           <h1>Work on it together</h1>
-          <p className="auth-sub" data-swap>{mode === "signin" ? "Sign in to your tables." : "Create an account."}</p>
-          <form className="auth-card" onSubmit={submit}>
+          <p className="auth-sub" data-swap>{forgot ? "Reset your password." : pending ? "Verify your email." : mode === "signin" ? "Sign in to your tables." : "Create an account."}</p>
+          {pending && (
+            <CodeStep email={pending.email} busy={busy} error={error} submitLabel="Verify and create account"
+              onSubmit={verify}
+              onResend={async () => {
+                const { error } = await resendSignup(pending.signupId);
+                setError(error ?? null);
+                return !error;
+              }}
+              onBack={() => { setPending(null); setError(null); }} />
+          )}
+          {forgot && (
+            <ForgotPassword
+              onBack={() => setForgot(false)}
+              onDone={() => { setForgot(false); setNotice("Password changed. Sign in with the new one."); }} />
+          )}
+          <form className="auth-card" onSubmit={submit} style={pending || forgot ? { display: "none" } : undefined}>
             {/* always rendered so it can animate; disabled while hidden so it is not required */}
             <label ref={nameRef} className="auth-name">
               <span className="sr-only">Name</span>
@@ -111,6 +146,10 @@ function LoginForm() {
                 {showPassword ? <EyeSlashIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
               </button>
             </div>
+            {mode === "signin" && (
+              <button type="button" className="auth-link auth-forgot" onClick={() => { setForgot(true); setError(null); setNotice(null); }}>Forgot password?</button>
+            )}
+            {notice && <p className="auth-note" role="status">{notice}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="btn primary" disabled={busy}><span className="inline-block" data-swap>{busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</span></button>
             <span className="auth-or">OR</span>

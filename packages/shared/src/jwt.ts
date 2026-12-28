@@ -7,6 +7,8 @@ export const AccessClaims = z.object({
   sub: z.string().uuid(),
   email: z.string().email().optional(),
   name: z.string().optional(),
+  /** When this login happened (ms, server clock). Older than a password reset means signed out. */
+  authAt: z.number().optional(),
 });
 export type AccessClaims = z.infer<typeof AccessClaims>;
 
@@ -18,7 +20,7 @@ export async function signAccessToken(
   claims: AccessClaims,
   ttlSeconds = TOKEN_TTL_SECONDS,
 ): Promise<string> {
-  return new SignJWT({ email: claims.email, name: claims.name })
+  return new SignJWT({ email: claims.email, name: claims.name, authAt: claims.authAt })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.sub)
     .setIssuer(TOKEN_ISSUER)

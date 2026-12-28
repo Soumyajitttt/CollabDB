@@ -3,6 +3,7 @@
  *   DEMO_PASSWORD=... SERVER_URL=https://api... WEB_URL=https://app... npm run seed:demo -w apps/server
  */
 import * as Y from "yjs";
+import { register } from "./register";
 import { SyncProvider } from "@collab/sync";
 
 const SERVER = process.env.SERVER_URL ?? "http://localhost:4000";
@@ -37,8 +38,8 @@ async function signIn(email: string) {
 async function main() {
   if (password.length < 8) throw new Error("Set DEMO_PASSWORD (at least 8 characters)");
   for (const p of people) {
-    const r = await fetch(`${SERVER}/auth/register`, { method: "POST", headers: json, body: JSON.stringify({ ...p, password }) });
-    if (r.status !== 201 && r.status !== 409) throw new Error(`register failed: ${r.status}`);
+    const status = await register(SERVER, { ...p, password });
+    if (status !== 201 && status !== 409) throw new Error(`register failed: ${status}`);
   }
   const getToken = await signIn(people[0]!.email);
   const api = async (path: string, body?: unknown) => {

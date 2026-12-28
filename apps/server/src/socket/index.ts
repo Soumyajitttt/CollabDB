@@ -10,6 +10,7 @@ import type { Pool } from "pg";
 import type { Config } from "../config";
 import type { DocManager, ManagedDoc } from "../docs/DocManager";
 import { RateLimiter } from "../rateLimiter";
+import { isRevoked } from "../auth/routes";
 import { decodeAwareness, encodeAwareness, sanitizeEntries } from "./awareness";
 
 interface SocketData {
@@ -65,6 +66,7 @@ export function attachSocket(io: Server, { pool, config, docManager }: Deps): So
     if (typeof token !== "string" || token === "") return next(new Error("unauthorized"));
     try {
       const claims = await verifyAccessToken(config.JWT_SECRET, token);
+      if (await isRevoked(pool, claims.sub, claims.authAt)) return next(new Error("unauthorized"));
       const data = socket.data as SocketData;
       data.userId = claims.sub;
       data.roles = new Map();

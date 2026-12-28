@@ -1,3 +1,4 @@
+import { signOut } from "next-auth/react";
 import type { ActivityItem, DocSummary, InvitationInfo, MemberInfo, RestorePreview, RestoreResult, VersionInfo } from "@collab/shared";
 
 export const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL ?? "http://localhost:4000";
@@ -31,6 +32,8 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
+    // The password was reset somewhere else: this login is over.
+    if (body.error === "SESSION_REVOKED") void signOut({ callbackUrl: "/login" });
     throw new ApiError(res.status, body.error ?? "UNKNOWN");
   }
   return (await res.json()) as T;
@@ -70,19 +73,36 @@ export const deleteVersion = (docId: string, versionId: string) =>
 export const listActivity = (docId: string, limit = 50) =>
   serverFetch<{ items: ActivityItem[] }>(`/docs/${docId}/activity?limit=${limit}`).then((r) => r.items);
 
-export async function registerUser(input: { email: string; password: string; name: string }): Promise<string | null> {
+const AUTH_ERRORS: Record<string, string> = {
+  EMAIL_TAKEN: "That email is already registered.",
+  RATE_LIMITED: "Too many attempts. Wait a bit and try again.",
+  COOLDOWN: "A code was sent recently. Wait a minute before asking again.",
+  INVALID_CODE: "That code is not right.",
+  CODE_EXPIRED: "That code has expired. Ask for a new one.",
+  TOO_MANY_ATTEMPTS: "Too many wrong tries. Ask for a new code.",
+  MAIL_FAILED: "We couldn’t send the email. Try again in a moment.",
+  BAD_REQUEST: "Check your details: valid email, password of at least 8 characters.",
+};
+
+/** Signed-out calls. Returns the body, or a message the form can show. */
+async function authPost<T = object>(path: string, body: unknown): Promise<Partial<T> & { error?: string }> {
   try {
-    const res = await fetch(SERVER_URL + "/auth/register", {
+    const res = await fetch(`${SERVER_URL}/auth${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify(body),
     });
-    if (res.ok) return null;
-    if (res.status === 409) return "That email is already registered.";
-    if (res.status === 429) return "Too many attempts. Wait a bit and try again.";
-    if (res.status === 400) return "Check your details: valid email, password of at least 8 characters.";
-    return "Could not create the account.";
+    const data = (await res.json().catch(() => ({}))) as Partial<T> & { error?: string };
+    if (res.ok) return data;
+    const code = res.status === 400 && !(data.error! in AUTH_ERRORS) ? "BAD_REQUEST" : data.error!;
+    return { error: AUTH_ERRORS[code] ?? "Something went wrong. Try again." } as Partial<T> & { error: string };
   } catch {
-    return "Cannot reach the server. Is it running?";
+    return { error: "Cannot reach the server. Is it running?" } as Partial<T> & { error: string };
   }
 }
+
+export const startSignup = (input: { email: string; password: string; name: string }) => authPost<{ signupId: string }>("/register", input);
+export const verifySignup = (signupId: string, code: string) => authPost("/register/verify", { signupId, code });
+export const resendSignup = (signupId: string) => authPost("/register/resend", { signupId });
+export const forgotPassword = (email: string) => authPost("/forgot", { email });
+export const resetPassword = (input: { email: string; code: string; password: string }) => authPost("/reset", input);

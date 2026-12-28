@@ -1,4 +1,4 @@
-# Render blueprint for the sync server. Set the three "sync: false" values in the dashboard.
+# Render blueprint for the sync server. Set the "sync: false" values in the dashboard.
 services:
   - type: web
     name: collabdb-server
@@ -14,3 +14,6 @@ services:
       - { key: DATABASE_URL, sync: false }
       - { key: JWT_SECRET, sync: false }
       - { key: WEB_ORIGIN, sync: false }
+      - { key: REDIS_URL, sync: false }
+      - { key: BREVO_API_KEY, sync: false }
+      - { key: MAIL_FROM, sync: false }

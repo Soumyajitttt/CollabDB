@@ -1,6 +1,17 @@
 import { z } from "zod";
 
+/** An empty variable (as docker compose passes unset ones) counts as not set. */
+const optional = z.preprocess((v) => (v === "" ? undefined : v), z.string().optional());
+
 const Env = z.object({
+  /** Holds pending signups and codes. Without it they live in memory (development only). */
+  REDIS_URL: optional,
+  BREVO_API_KEY: optional,
+  /** The sender address you verified in Brevo. */
+  MAIL_FROM: optional,
+  /** Tests only: codes are appended to this file instead of being emailed. */
+  MAIL_OUTBOX: optional,
+  OTP_COOLDOWN_SEC: z.coerce.number().int().min(0).default(60),
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   PORT: z.coerce.number().int().min(0).max(65535).default(4000),
@@ -33,5 +44,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     const lines = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`);
     throw new Error(`Invalid environment:\n${lines.join("\n")}`);
   }
-  return parsed.data;
+  const c = parsed.data;
+  if (c.WEB_ORIGIN.startsWith("https:")) {
+    const missing = (["REDIS_URL", "BREVO_API_KEY", "MAIL_FROM"] as const).filter((k) => !c[k]);
+    if (missing.length) throw new Error(`Invalid environment: a live server needs ${missing.join(", ")}`);
+  }
+  return c;
 }

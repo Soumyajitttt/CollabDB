@@ -1,4 +1,16 @@
+import { existsSync, readFileSync } from "node:fs";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { outbox } from "../playwright.config";
+
+async function emailedCode(email: string) {
+  let code = "";
+  await expect.poll(() => {
+    const mails = existsSync(outbox) ? readFileSync(outbox, "utf8").trim().split("\n") : [];
+    code = mails.map((l) => JSON.parse(l)).findLast((m) => m.to === email)?.code ?? "";
+    return code;
+  }).toMatch(/^\d{6}$/);
+  return code;
+}
 
 async function person(browser: Browser, name: string) {
   const context = await browser.newContext(); // its own cookies and IndexedDB, like another device
@@ -10,6 +22,8 @@ async function person(browser: Browser, name: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill("test-password-123");
   await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByLabel("Code").fill(await emailedCode(email));
+  await page.getByRole("button", { name: "Verify and create account" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   return { context, page, email };
 }

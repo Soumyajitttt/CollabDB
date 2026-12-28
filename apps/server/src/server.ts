@@ -10,6 +10,8 @@ import { createPool } from "./db/pool";
 import { runMigrations } from "./db/migrate";
 import { DocManager } from "./docs/DocManager";
 import { attachSocket } from "./socket";
+import { createMailer, type Mailer } from "./mailer";
+import { memoryStore, redisStore } from "./store";
 
 export interface RunningServer {
   url: string;
@@ -20,7 +22,7 @@ export interface RunningServer {
   close: () => Promise<void>;
 }
 
-export async function startServer(config: Config, log: (m: string) => void = () => {}): Promise<RunningServer> {
+export async function startServer(config: Config, log: (m: string) => void = () => {}, overrides: { mailer?: Mailer } = {}): Promise<RunningServer> {
   const pool = createPool(config.DATABASE_URL);
   const applied = await runMigrations(pool);
   if (applied.length) log(`migrations applied: ${applied.join(", ")}`);
@@ -34,7 +36,6 @@ export async function startServer(config: Config, log: (m: string) => void = () 
     await pool.query("SELECT 1");
     res.json({ ok: true });
   });
-  app.use("/auth", authRouter(pool, config));
 
   const http = createServer(app);
   const io = new Server(http, {
@@ -49,6 +50,16 @@ export async function startServer(config: Config, log: (m: string) => void = () 
     log,
   });
   const sockets = attachSocket(io, { pool, config, docManager });
+  if (!config.REDIS_URL) log("REDIS_URL not set: codes are kept in memory");
+  const store = config.REDIS_URL ? redisStore(config.REDIS_URL, log) : memoryStore();
+  app.use("/auth", authRouter(pool, config, {
+    store,
+    mailer: overrides.mailer ?? createMailer(config, log),
+    log,
+    onPasswordReset: async (userId) => {
+      for (const s of await io.fetchSockets()) if ((s.data as { userId?: string }).userId === userId) s.disconnect(true);
+    },
+  }));
   app.use("/docs", docsRouter(pool, config, {
     onMembershipChanged: sockets.refreshMembership,
     docManager,
@@ -73,6 +84,7 @@ export async function startServer(config: Config, log: (m: string) => void = () 
       await docManager.shutdown();
       await new Promise<void>((resolve) => io.close(() => resolve()));
       await docManager.shutdown(); // anything that arrived between the first flush and the sockets closing
+      await store.close();
       await pool.end();
     },
   };

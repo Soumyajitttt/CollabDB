@@ -571,3 +571,11 @@ button.row-action:hover:not(:disabled), button.row-action:focus-visible { color:
 }
 .toast:popover-open { opacity: 1; translate: 0 0; }
 @starting-style { .toast:popover-open { opacity: 0; translate: 0 8px; } }
+
+/* ---- email code and password reset ---- */
+.auth .auth-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.auth .auth-card input.auth-code { text-align: center; font-size: 22px; letter-spacing: 10px; }
+.auth-link { padding: 2px; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.auth-link:hover:not(:disabled) { color: var(--ink); text-decoration: underline; }
+.auth-link:disabled { cursor: default; }
+.auth-forgot { align-self: flex-end; margin-top: -6px; }

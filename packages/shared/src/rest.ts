@@ -67,3 +67,10 @@ export interface ActivityPayload {
 export interface ActivityItem { id: string; kind: ActivityKind; payload: ActivityPayload; createdAt: string; userId: string | null; userName: string | null }
 /** A pending invitation, as the invited person sees it. */
 export interface InvitationInfo { docId: string; docName: string; role: "editor" | "viewer"; invitedByName: string; invitedByEmail: string; createdAt: string }
+
+// ---- email codes ----
+export const OtpCode = z.string().trim().regex(/^\d{6}$/);
+export const VerifySignupBody = z.object({ signupId: z.string().uuid(), code: OtpCode });
+export const ResendSignupBody = z.object({ signupId: z.string().uuid() });
+export const ForgotPasswordBody = z.object({ email: Email });
+export const ResetPasswordBody = z.object({ email: Email, code: OtpCode, password: Password });
