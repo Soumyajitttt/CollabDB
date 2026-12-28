@@ -1,6 +1,6 @@
 # CollabDB
 
-A team table (like a small Airtable) that keeps working without internet: edit together in real time, go offline, keep typing, and everything merges when you reconnect.
+A team table that keeps working without internet: edit together in real time, go offline, keep typing, and everything merges when you reconnect.
 
 **Live demo:** https://collab-db-kappa.vercel.app (the free server sleeps when idle, so the first request can take about a minute)
 
