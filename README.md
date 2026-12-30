@@ -30,6 +30,19 @@ A team table (like a small Airtable) that keeps working without internet: edit t
 | Tooling | npm workspaces, tsx, patch-package, Docker Compose, GitHub Actions |
 | Hosting | Vercel (web), Render (server), Neon (Postgres), Upstash (Redis) |
 
+## Why Redis
+Signup and password reset need data that lives only for a few minutes. It is kept in Redis, not Postgres, because Redis deletes keys on its own when they expire, so no cleanup job is needed.
+
+| Stored in Redis | Expires after |
+|---|---|
+| Pending signup: name, email, password hash, OTP hash | 10 minutes |
+| Password reset OTP hash | 5 minutes |
+| Wrong-guess counter | With its code |
+| Resend cooldown per email | 60 seconds |
+| Emails sent per address (max 8) | 1 hour |
+
+A code is deleted as soon as it is used. The account is written to Postgres only after the email is verified.
+
 ## Project structure
 ```
 apps/web         Next.js app (pages, grid, sign in)
