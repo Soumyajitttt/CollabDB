@@ -1,6 +1,6 @@
 # CollabDB
 
-A team table that keeps working without internet: edit together in real time, go offline, keep typing, and everything merges when you reconnect.
+A team table (like a small Airtable) that keeps working without internet: edit together in real time, go offline, keep typing, and everything merges when you reconnect.
 
 **Live demo:** https://collab-db-kappa.vercel.app (the free server sleeps when idle, so the first request can take about a minute)
 
@@ -17,14 +17,30 @@ A team table that keeps working without internet: edit together in real time, go
 - Fuzz-tested at three layers. The fuzzing found five real bugs, including a crash inside Yjs (patched in `patches/`).
 
 ## Tech stack
-| | |
+| Area | Used |
 |---|---|
-| Web | Next.js, TypeScript, NextAuth, Tailwind CSS |
-| Server | Node.js, Express, Socket.IO, Yjs, Zod |
-| Data | PostgreSQL, Redis, IndexedDB |
-| Email | Brevo |
-| Tooling | Docker, GitHub Actions, Vitest, Playwright |
+| Frontend | Next.js 14, React 18, TypeScript, Tailwind CSS, GSAP, Heroicons |
+| Grid | TanStack Table, TanStack Virtual, fractional indexing |
+| Auth | NextAuth, JWT (jose), bcryptjs, email OTP |
+| Real time | Yjs (CRDT), Socket.IO, y-indexeddb, custom sync provider |
+| Backend | Node.js, Express, Zod, rate limiting |
+| Data | PostgreSQL (node-postgres), Redis (ioredis), IndexedDB |
+| Email | Brevo HTTP API |
+| Testing | Vitest, Testing Library, Playwright, custom fuzzer |
+| Tooling | npm workspaces, tsx, patch-package, Docker Compose, GitHub Actions |
 | Hosting | Vercel (web), Render (server), Neon (Postgres), Upstash (Redis) |
+
+## Project structure
+```
+apps/web         Next.js app (pages, grid, sign in)
+apps/server      Express + Socket.IO sync server, migrations, scripts
+packages/shared  Types, validation schemas, JWT helpers, document model
+packages/sync    Client sync provider
+packages/fuzz    Convergence fuzz tests
+e2e              Playwright browser tests
+patches          Fix applied to Yjs on install
+docs             Protocol, decisions, benchmarks, usage
+```
 
 ## Architecture
 ```mermaid
@@ -54,49 +70,104 @@ Measured on a 1-CPU sandbox with everything on localhost; details and caveats in
 | 10k-row grid scroll (headless Chromium) | 60 fps |
 | Fuzz runs, zero divergence after fixes | 2,500+ (mostly 5 clients) |
 
-## Run with Docker
+## Setup
+Clone first:
 ```bash
-docker compose up --build    # http://localhost:3000
-docker compose logs -f server
-docker compose down
-```
-This starts Postgres, Redis, the server and the web app, for local use only. Without Brevo keys, email codes are printed in the server log. To send real email, put these in a `.env` file at the repo root:
-```
-BREVO_API_KEY=
-MAIL_FROM=    # a sender verified in Brevo
+git clone https://github.com/Soumyajitttt/CollabDB.git
+cd CollabDB
 ```
 
-## Run without Docker for the apps
-Node 20+. `npm run db:up` starts Postgres and Redis with Docker.
+### Option A: everything in Docker
+Needs Docker Desktop (or Docker Engine with Compose).
 ```bash
-npm install
-cp apps/server/.env.example apps/server/.env          # set JWT_SECRET
-cp apps/web/.env.local.example apps/web/.env.local    # NEXTAUTH_SECRET and the SAME JWT_SECRET
-npm run db:up
-npm run dev:server   # :4000
-npm run dev:web      # :3000
+docker compose up --build        # http://localhost:3000
+docker compose logs -f server    # email codes appear here without Brevo keys
+docker compose down              # stop (add -v to also delete the database)
 ```
-If `REDIS_URL` is empty, codes are kept in memory (development only).
+To send real email, create a `.env` file in the repo root:
+```
+BREVO_API_KEY=your-brevo-api-key
+MAIL_FROM=your-verified-sender@example.com
+```
+This setup has default secrets and is for local use only.
 
-## Server environment
-| Variable | Purpose |
-|---|---|
-| `DATABASE_URL` | Postgres connection string |
-| `JWT_SECRET` | 32+ characters, the same value as in the web app |
-| `WEB_ORIGIN` | Web app URL, no trailing slash |
-| `REDIS_URL` | Redis connection string (`rediss://` for Upstash) |
-| `BREVO_API_KEY` | Sends the email codes |
-| `MAIL_FROM` | Verified sender address |
+### Option B: run the apps with Node (for development)
+Needs Node.js 20+ and Docker (for Postgres and Redis). You can use your own Postgres and Redis instead and change the URLs.
+
+1. Install:
+   ```bash
+   npm install
+   ```
+2. Create the env files:
+   ```bash
+   cp apps/server/.env.example apps/server/.env
+   cp apps/web/.env.local.example apps/web/.env.local
+   ```
+3. Generate two secrets (run twice):
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+   ```
+   Put the first as `JWT_SECRET` in **both** files, and the second as `NEXTAUTH_SECRET` in `apps/web/.env.local`.
+4. Start the databases, then each app in its own terminal:
+   ```bash
+   npm run db:up
+   npm run dev:server   # http://localhost:4000
+   npm run dev:web      # http://localhost:3000
+   ```
+Database migrations run automatically when the server starts.
+
+## Environment variables
+
+### Server (`apps/server/.env`)
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | Postgres connection string |
+| `JWT_SECRET` | yes | 32+ characters, same value as the web app |
+| `WEB_ORIGIN` | yes when deployed | Web app URL, no trailing slash |
+| `PORT` | no | Default 4000 |
+| `REDIS_URL` | when live | `redis://` locally, `rediss://` for Upstash. Empty keeps codes in memory |
+| `BREVO_API_KEY` | when live | Sends email codes |
+| `MAIL_FROM` | when live | Sender verified in Brevo |
+| `TRUST_PROXY` | behind a proxy | `1` on Render |
 
 A server with an `https://` `WEB_ORIGIN` will not start without `REDIS_URL`, `BREVO_API_KEY` and `MAIL_FROM`.
 
+### Web (`apps/web/.env.local`)
+| Variable | Purpose |
+|---|---|
+| `NEXTAUTH_URL` | URL of the web app |
+| `NEXTAUTH_SECRET` | Signs the session cookie |
+| `JWT_SECRET` | Same value as the server |
+| `AUTH_SERVER_URL` | Server URL used by the web server for login |
+| `NEXT_PUBLIC_SERVER_URL` | Server URL used by the browser (fixed at build time) |
+
+## Scripts
+| Command | What it does |
+|---|---|
+| `npm run dev:server` / `dev:web` | Start in development mode |
+| `npm run db:up` / `db:down` | Start / stop Docker services |
+| `npm run migrate` | Run migrations by hand |
+| `npm run build` | Production build of the web app |
+| `npm run typecheck` | Type check all packages |
+| `npm test` | Unit and integration tests |
+| `npm run test:e2e` | Browser tests |
+| `npm run fuzz:big -w packages/fuzz` | Long fuzz run |
+
 ## Tests
+Start Postgres and Redis first (`npm run db:up`). Tests that need Postgres are skipped if it is not running. Set `REDIS_URL=redis://localhost:6379` to include the Redis tests. Before the first browser test run:
 ```bash
-npm test                              # needs Postgres; set REDIS_URL to test Redis too
-npm run test:e2e                      # browser tests
-npm run fuzz:big -w packages/fuzz     # long fuzz run
+npx playwright install chromium
 ```
-Feature walkthrough: [docs/usage.md](docs/usage.md). Deploying: [docs/deploy.md](docs/deploy.md).
+
+## Deploy
+1. **Neon:** create a database and copy the direct (not pooled) connection string.
+2. **Upstash:** create a Redis database and copy the `rediss://` URL.
+3. **Brevo:** verify a sender email and create an API key with transactional email access.
+4. **Render:** New > Blueprint > this repo (reads `render.yaml`). Set `DATABASE_URL`, `JWT_SECRET`, `WEB_ORIGIN`, `REDIS_URL`, `BREVO_API_KEY`, `MAIL_FROM`.
+5. **Vercel:** import the repo with Root Directory `apps/web`, set the Install Command to `cd ../.. && npm install --include=dev`, and add the web variables above.
+6. Set `WEB_ORIGIN` on Render to the Vercel URL, redeploy, and check `<render-url>/health`.
+
+Feature walkthrough: [docs/usage.md](docs/usage.md).
 
 ## Limits
 - One server process: rooms and documents live in its memory.
